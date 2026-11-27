@@ -329,15 +329,15 @@ export default function AtlasViewport(props: Props) {
         <button aria-label="Zoom in" title="Zoom in" onClick={() => zoomCenter(1.25)}><Plus size={15}/></button>
         <button aria-label="Fit tree" title="Fit tree" onClick={fit}><LocateFixed size={16}/></button>
       </div>
-      <div className="atlas-help">
+      <div className="atlas-popup-shortcuts" aria-label="Popup shortcuts">
+        <span><kbd>Ctrl</kbd> Hide popup</span>
+        <span><kbd>Alt</kbd> + click to pin</span>
+      </div>
         {mode === 'optimize' && <ul className="atlas-legend" aria-label="Node states">
           <li><i className="atlas-dot"/>Allocated</li>
-          <li><i className="atlas-dot desired"/>Selected</li>
-          <li><i className="atlas-dot excluded"/>Blocked</li>
+          <li><i className="atlas-dot desired"/>LMB - Select</li>
+          <li><i className="atlas-dot excluded"/>RMB - block</li>
         </ul>}
-        {mode === 'manual' ? 'Click to allocate or refund · Right-click to change a chosen effect' : 'Click to select, block, or reset · Right-click to toggle a block'}
-        <span>Drag to pan · Scroll to zoom · Hold Ctrl to hide popups · Alt-click to pin</span>
-      </div>
     </div>
   </div>;
 }

@@ -275,8 +275,8 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>, 
       ctx.globalAlpha = 1;
     }
     ctx.globalAlpha = darkMode ? .65 : 1;
-    stroke(base, '#0c0906b3', 17, 1);
-    stroke(base, '#695638', 10, .7);
+    stroke(base, '#060b12b3', 17, 1);
+    stroke(base, '#344b68', 10, .7);
     ctx.globalAlpha = 1;
     stroke(activeLines, '#2a4b75', 36, 2.3);
     stroke(activeLines, colors.allocated, 14, 1);

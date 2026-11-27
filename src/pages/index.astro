@@ -3,6 +3,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import LibrarySidebar from '../components/LibrarySidebar.astro';
 import { guides } from '../lib/guide';
 import ContentLibrary from '../components/ContentLibrary';
+import atlasBanner from '../assets/atlas/planner-banner.webp';
 import { contentPath, normalizeTags, searchableText } from '../lib/search';
 const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
 const entries = guides.map((guide) => ({ ...guide, content: undefined, kind: guide.kind ?? 'build', tags: normalizeTags(guide.tags ?? []), text: searchableText(guide.content), path: contentPath(guide) }));
@@ -10,11 +11,39 @@ const entries = guides.map((guide) => ({ ...guide, content: undefined, kind: gui
 <BaseLayout title="Build guides" description="Path of Exile build guides by Muzaroni">
   <div class="shell library-shell">
     <LibrarySidebar />
-    <main class="home-main" id="guides">
-      <div class="home-kicker">PATH OF EXILE · BUILD LIBRARY</div>
-      <h1>Path of Exile Guides</h1>
-      <p class="home-lede">Build guides, leveling notes, and resources.</p>
+    <main class="home-main" id="guides" aria-label="Path of Exile guides">
+      <section class="atlas-promo" aria-labelledby="atlas-promo-title">
+        <img class="atlas-promo-art" src={atlasBanner.src} width={atlasBanner.width} height={atlasBanner.height} alt="" />
+        <div class="atlas-promo-copy">
+          <h2 id="atlas-promo-title">Atlas Planner</h2>
+          <p>Plan, optimize, and share your Atlas tree.</p>
+          <a href={`${base}atlas/`}>Open planner <span aria-hidden="true">→</span></a>
+        </div>
+      </section>
       <ContentLibrary entries={entries} base={base} client:load />
     </main>
   </div>
 </BaseLayout>
+
+<style>
+  .home-main { padding-top: 30px; }
+  .atlas-promo { position: relative; isolation: isolate; overflow: hidden; min-height: 260px; border: 1px solid var(--line); border-radius: 5px; background: #07090c; }
+  .atlas-promo-art { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+  .atlas-promo-copy { position: relative; width: 48%; padding: 34px 30px; }
+  .atlas-promo h2 { margin: 0 0 10px; color: var(--accent); font-size: clamp(28px, 3vw, 40px); font-weight: 750; line-height: 1.1; letter-spacing: -.02em; }
+  .atlas-promo p { max-width: 330px; margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: var(--text); }
+  .atlas-promo a { display: inline-flex; align-items: center; gap: 16px; padding: 10px 17px; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent); color: #181307; font-size: 15px; font-weight: 750; }
+  .atlas-promo a:hover { background: var(--accent-light); border-color: var(--accent-light); }
+  .atlas-promo a:focus-visible { outline: 2px solid var(--bright); outline-offset: 4px; }
+  @media (max-width: 760px) {
+    .home-main { padding-top: 20px; }
+    .atlas-promo { min-height: 280px; }
+    .atlas-promo-art { object-position: 65% center; opacity: .62; }
+    .atlas-promo::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #07090cf5, #07090c70); }
+    .atlas-promo-copy { width: 75%; padding: 28px 22px; }
+  }
+  @media (max-width: 440px) {
+    .atlas-promo-copy { width: 100%; }
+    .atlas-promo p { max-width: 230px; }
+  }
+</style>
