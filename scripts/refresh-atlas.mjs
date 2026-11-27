@@ -1,14 +1,15 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { parseArgs } from 'node:util';
 
-const [version, checkout] = process.argv.slice(2);
-if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
-  throw new Error('Usage: node scripts/refresh-atlas.mjs <version> [official export checkout]');
+const { positionals: [version, checkout], values: { ref } } = parseArgs({ allowPositionals: true, options: { ref: { type: 'string' } } });
+if (!/^\d+\.\d+\.\d+[a-z]?$/.test(version ?? '')) {
+  throw new Error('Usage: node scripts/refresh-atlas.mjs <version> [official export checkout] [--ref <git ref>]');
 }
 
 // Snapshot a versioned Grinding Gear Games export, following Path of Pathing's
 // fetchGithubTrees.py. Use the same official sprite coordinates and files.
-const source = `https://raw.githubusercontent.com/grindinggear/atlastree-export/${version}/`;
+const source = `https://raw.githubusercontent.com/grindinggear/atlastree-export/${ref ?? version}/`;
 async function asset(file) {
   if (checkout) return readFile(join(checkout, file));
   const response = await fetch(new URL(file, source), { signal: AbortSignal.timeout(30000) });
@@ -25,9 +26,9 @@ const folder = new URL(`../public/data/atlas/${version}/`, import.meta.url);
 const trees = await Promise.all(variants.map(async ([key, file]) => {
   const tree = JSON.parse(await asset(file));
   const sprites = Object.fromEntries(Object.entries(tree.sprites)
-    .filter(([family]) => !['background', 'masteryOverlay', 'line'].includes(family))
+    .filter(([family]) => !['background', 'line'].includes(family))
     .map(([family, levels]) => {
-      const sprite = levels[zoom];
+      const sprite = levels[family === 'masteryOverlay' ? '1' : zoom];
       if (!sprite) throw new Error(`Missing ${family} sprites in ${file}`);
       return [family, { ...sprite, filename: basename(new URL(sprite.filename).pathname) }];
     }));

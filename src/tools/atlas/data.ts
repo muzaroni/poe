@@ -2,14 +2,14 @@ export type Variant = 'league' | 'standard';
 export type Kind = 'start' | 'small' | 'notable' | 'keystone' | 'gateway' | 'banner';
 export type Point = { x: number; y: number };
 type Rect = Point & { w: number; h: number };
-type Sprite = { filename: string; coords: Record<string, Rect> };
+type Sprite = { filename: string; w: number; h: number; coords: Record<string, Rect> };
 export type Effect = { effect: number; stats: string[] };
 type RawNode = {
   name?: string; icon?: string; group: number; orbit: number; orbitIndex: number;
   in: string[]; out: string[]; stats?: string[]; reminderText?: string[]; flavourText?: string[];
   isNotable?: boolean; isKeystone?: boolean; isMastery?: boolean; isWormhole?: boolean;
   variantEffects?: Effect[];
-  connections?: { to: string; orbit: number; orbitX: number; orbitY: number }[];
+  connections?: { to: string; orbit: number; orbitX?: number; orbitY?: number }[];
 };
 type Group = Point & { nodes: string[]; background?: { image: string; offsetX?: number; offsetY?: number } };
 type Export = {
@@ -23,7 +23,7 @@ export type AtlasNode = Point & {
 export type Edge = { a: AtlasNode; b: AtlasNode; arc?: Point; gateway: boolean };
 export type Tree = ReturnType<typeof prepareTree>;
 
-export const versions = ['3.30.0'];
+export const versions = ['3.30.0c', '3.30.0'];
 export const latest = versions[0];
 export const variantLabels: Record<Variant, string> = { league: 'League', standard: 'Standard' };
 
@@ -51,11 +51,13 @@ export function prepareTree(data: Export, version: string, variant: Variant, fol
   const start = Number(data.nodes.root.out[0]);
   const nodes = new Map<number, AtlasNode>();
   const banners = new Map<number, string>();
+  const clusterIcons = new Map<string, string>();
   const prefixes = new Map<string, string>();
   for (const node of Object.values(data.nodes)) {
     if (!node.isMastery || !node.name || !node.icon) continue;
     const token = titleKey(node.icon).replace('AtlasPassiveMastery', '');
     banners.set(node.group, node.name);
+    clusterIcons.set(node.name, node.icon);
     prefixes.set(token, node.name);
   }
   const iconPrefixes = [...prefixes].sort(([a], [b]) => b.length - a.length);
@@ -94,7 +96,16 @@ export function prepareTree(data: Export, version: string, variant: Variant, fol
       const override = raw.connections?.find(connection => connection.to === id)
         ?? data.nodes[id].connections?.find(connection => connection.to === String(node.id));
       const sameOrbit = node.orbit > 0 && node.group === other.group && node.orbit === other.orbit;
-      const arc = override ? { x: override.orbitX, y: override.orbitY } : sameOrbit ? data.groups[node.group] : undefined;
+      let arc: Point | undefined;
+      if (override) {
+        // Orbit 0 explicitly overrides the default arc with a straight connection.
+        const { orbit, orbitX, orbitY } = override;
+        if (orbit > 0 && orbitX !== undefined && orbitY !== undefined && Number.isFinite(orbitX) && Number.isFinite(orbitY)) {
+          arc = { x: orbitX, y: orbitY };
+        }
+      } else if (sameOrbit) {
+        arc = data.groups[node.group];
+      }
       edges.push({ a: node, b: other, arc, gateway: node.kind === 'gateway' && other.kind === 'gateway' });
       neighbors.set(node.id, [...(neighbors.get(node.id) ?? []), other.id]);
       neighbors.set(other.id, [...(neighbors.get(other.id) ?? []), node.id]);
@@ -108,7 +119,7 @@ export function prepareTree(data: Export, version: string, variant: Variant, fol
   if (!nodes.has(start)) throw new Error('The export is missing its Atlas starting point.');
   return { version, variant, folder, nodes, edges, neighbors, bounds, start, budget: data.points.totalPoints,
     groups: Object.values(data.groups).filter(group => group.background), sprites: data.sprites,
-    clusterMechanics: new Set(banners.values()),
+    clusterIcons,
     mechanics: [...new Set(positioned.map(node => node.mechanic))].sort((a, b) => a.localeCompare(b)) };
 }
 

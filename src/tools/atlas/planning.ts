@@ -4,12 +4,11 @@ export type Plan = {
   allocated: Set<number>;
   desired: Set<number>;
   excluded: Set<number>;
-  locked: Set<number>;
   effects: Map<number, number>;
   budget: number;
 };
 export const emptyPlan = (budget: number): Plan => ({
-  allocated: new Set(), desired: new Set(), excluded: new Set(), locked: new Set(), effects: new Map(), budget,
+  allocated: new Set(), desired: new Set(), excluded: new Set(), effects: new Map(), budget,
 });
 
 export function connected(tree: Tree, allocated: Set<number>) {
@@ -63,15 +62,24 @@ export function withAllocation(plan: Plan, allocated: Set<number>): Plan {
 export function deallocate(tree: Tree, plan: Plan, id: number) {
   const candidate = new Set(plan.allocated);
   candidate.delete(id);
-  const kept = connected(tree, candidate);
-  return [...plan.locked].some(node => !kept.has(node)) ? null : withAllocation(plan, kept);
+  return withAllocation(plan, connected(tree, candidate));
+}
+
+export function cycleOptimizerNode(plan: Plan, id: number, blockOnly = false): Plan {
+  const desired = new Set(plan.desired);
+  const excluded = new Set(plan.excluded);
+  const wasDesired = desired.delete(id);
+  if (!excluded.delete(id)) {
+    if (blockOnly || wasDesired) excluded.add(id);
+    else desired.add(id);
+  }
+  return { ...plan, desired, excluded };
 }
 
 export function validatePlan(tree: Tree, plan: Plan): Plan {
-  const collections = [plan.allocated, plan.desired, plan.excluded, plan.locked];
+  const collections = [plan.allocated, plan.desired, plan.excluded];
   if (collections.some(ids => [...ids].some(id => !selectable(tree, id)))) throw new Error('The tree contains unknown passive IDs.');
-  if ([...plan.excluded].some(id => plan.allocated.has(id) || plan.desired.has(id) || plan.locked.has(id))
-      || [...plan.locked].some(id => !plan.allocated.has(id))) throw new Error('The tree contains conflicting node states.');
+  if ([...plan.excluded].some(id => plan.allocated.has(id) || plan.desired.has(id))) throw new Error('The tree contains conflicting node states.');
   if (connected(tree, plan.allocated).size !== plan.allocated.size) throw new Error('The tree has passives disconnected from the Atlas start.');
   if ([...plan.effects].some(([id, effect]) => !plan.allocated.has(id) || !tree.nodes.get(id)?.effects.some(item => item.effect === effect))) {
     throw new Error('The tree has an invalid passive effect.');
@@ -82,7 +90,7 @@ export function validatePlan(tree: Tree, plan: Plan): Plan {
 // Adapted from Path of Pathing's AllocateNodeGroupsAlgorithm: repeatedly join
 // required nodes by shortest paths. Try several orders and prune spare routes.
 export function optimize(tree: Tree, plan: Plan, effort: 'fast' | 'balanced') {
-  const required = [...new Set([...plan.desired, ...plan.locked])].sort((a, b) => a - b);
+  const required = [...plan.desired].sort((a, b) => a - b);
   let best: Set<number> | undefined;
   const attempts = effort === 'fast' ? 1 : 4;
   for (let attempt = 0; attempt < attempts; attempt++) {

@@ -8,6 +8,8 @@ The initial League and Standard snapshots use [Grinding Gear Games’ 3.30.0 Atl
 
 Generate a future snapshot with `node scripts/refresh-atlas.mjs <version>`. The script also accepts a local official export checkout as its second argument. Add the new version at the start of the `versions` array in `data.ts` and retain the previous snapshot folders. Run `npx vitest run src/tools/atlas` and `npm run build`.
 
+The 3.30.0c snapshot uses [Grinding Gear Games’ patch export](https://github.com/grindinggear/atlastree-export/tree/24bd611b33fb727c0d1264185599fdd973d02d2d), published as a commit. Refresh it with `node scripts/refresh-atlas.mjs 3.30.0c --ref 24bd611b33fb727c0d1264185599fdd973d02d2d`.
+
 ## Attribution and behavior
 
 Atlas data and art are by Grinding Gear Games. The [Path of Pathing source](https://github.com/Lilylicious/PathOfPathing/tree/d9f7b2ae365a213bb74e20ed1c429b6074488bf0) informed orbit positions, sprite and background rendering, shortest-path routing, target optimization, binary link encoding and the update workflow. Its MIT notice is included in `public/data/atlas/LICENSE-path-of-pathing.txt`.

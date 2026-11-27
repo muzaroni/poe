@@ -4,8 +4,8 @@ import { emptyPlan, type Plan } from './planning';
 export type Snapshot = { version: string; variant: Variant; plan: Plan };
 type SavedTree = { id: string; name: string; version: string; variant: Variant; code: string; points?: number };
 export type { SavedTree };
-export type Preferences = { collapsed: boolean; mode: 'manual' | 'optimize'; artwork: boolean; animateArtwork: boolean; preview: boolean; effort: 'fast' | 'balanced'; textSize: number };
-export const defaultPreferences: Preferences = { collapsed: false, mode: 'manual', artwork: true, animateArtwork: true, preview: true, effort: 'balanced', textSize: 100 };
+export type Preferences = { collapsed: boolean; mode: 'manual' | 'optimize'; darkMode: boolean; artwork: boolean; animateArtwork: boolean; preview: boolean; effort: 'fast' | 'balanced'; textSize: number };
+export const defaultPreferences: Preferences = { collapsed: false, mode: 'manual', darkMode: false, artwork: true, animateArtwork: true, preview: true, effort: 'balanced', textSize: 100 };
 export const textSizeRange = { min: 85, max: 140, step: 5 };
 
 export function readLocal<T>(key: string, fallback: T): T {
@@ -19,7 +19,7 @@ export function writeLocal(key: string, value: unknown) {
 }
 
 // URL-safe Base64 and big-endian IDs follow Path of Pathing's SkillTreeCodec.
-// The native format includes all four node sets, budget and selected effects.
+// The native format includes node sets, budget and selected effects.
 const toCode = (bytes: number[]) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 function fromCode(code: string) {
   if (!/^[\w-]+={0,2}$/.test(code) || code.length > 16000) throw new Error('Invalid Atlas link encoding.');
@@ -31,10 +31,11 @@ const sorted = (ids: Set<number>) => [...ids].sort((a, b) => a - b);
 export function encode(plan: Plan) {
   const bytes: number[] = [];
   word(bytes, plan.budget);
-  for (const ids of [plan.allocated, plan.desired, plan.excluded, plan.locked]) {
+  for (const ids of [plan.allocated, plan.desired, plan.excluded]) {
     word(bytes, ids.size);
     for (const id of sorted(ids)) word(bytes, id);
   }
+  word(bytes, 0); // Reserved legacy lock count.
   word(bytes, plan.effects.size);
   for (const [id, effect] of [...plan.effects].sort(([a], [b]) => a - b)) {
     word(bytes, id);
@@ -65,9 +66,10 @@ export function decode(code: string): Plan {
   const r = reader(fromCode(code.slice(3)));
   const plan = emptyPlan(r.short());
   if (plan.budget < 1 || plan.budget > 1000) throw new Error('Invalid point budget.');
-  for (const ids of [plan.allocated, plan.desired, plan.excluded, plan.locked]) {
+  for (const ids of [plan.allocated, plan.desired, plan.excluded]) {
     for (const id of r.ids(r.short())) ids.add(id);
   }
+  r.ids(r.short()); // Read the legacy locks so older links and saves still load.
   const effects = r.short();
   for (let i = 0; i < effects; i++) plan.effects.set(r.short(), r.short());
   r.end();
@@ -148,8 +150,8 @@ export function parseImport(input: string, current: Snapshot, defaultBudget: num
     return own(location.version, location.variant, location.code);
   }
   const host = url.hostname.replace(/^www\./, '');
-  const official = host === 'pathofexile.com' ? url.pathname.match(/^\/(?:fullscreen-)?atlas-skill-tree\/(?:(\d+\.\d+\.\d+)\/)?([\w=-]+)\/?$/) : null;
-  const pathing = host === 'pathofpathing.com' ? url.searchParams.get('v')?.match(/^(\d+\.\d+\.\d+)-atlas(-league)?$/) : null;
+  const official = host === 'pathofexile.com' ? url.pathname.match(/^\/(?:fullscreen-)?atlas-skill-tree\/(?:(\d+\.\d+\.\d+[a-z]?)\/)?([\w=-]+)\/?$/) : null;
+  const pathing = host === 'pathofpathing.com' ? url.searchParams.get('v')?.match(/^(\d+\.\d+\.\d+[a-z]?)-atlas(-league)?$/) : null;
   const planner = host === 'poeplanner.com' ? url.pathname.match(/^\/atlas-tree\/([\w=-]+)\/?$/) : null;
   if (!official && !pathing && !planner) throw new Error('This planner link format is unsupported.');
   const version = official?.[1] ?? pathing?.[1] ?? current.version;

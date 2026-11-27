@@ -1,27 +1,19 @@
 import { useState } from 'react';
-import { BookmarkPlus, CircleHelp, Crosshair, LockKeyhole, Search } from 'lucide-react';
-import { variantLabels, type AtlasNode, type Tree } from './data';
+import { BookmarkPlus, ChevronRight, CircleHelp, Crosshair } from 'lucide-react';
+import { variantLabels, type Tree } from './data';
 import type { Plan } from './planning';
 import { textSizeRange, type Preferences, type SavedTree } from './state';
-import { summarize } from './statistics';
+import { formatStat, summarize } from './statistics';
 
-export type Tab = 'Statistics' | 'Nodes' | 'Saved' | 'Settings';
-export const tabs: Tab[] = ['Statistics', 'Nodes', 'Saved', 'Settings'];
+const tabs = ['Statistics', 'Saved', 'Settings'] as const;
+export type Tab = typeof tabs[number];
 type Props = {
   tree: Tree; plan: Plan; prefs: Preferences; tab: Tab; setTab: (tab: Tab) => void;
   animateArtwork: boolean;
   setPrefs: (change: Partial<Preferences>) => void; setBudget: (budget: number) => void;
-  selected?: AtlasNode; focused: (node: AtlasNode) => void;
-  onChoose: (node: AtlasNode, action: 'primary' | 'exclude' | 'lock' | 'inspect') => void;
-  chooseEffect: (node: AtlasNode, effect: number) => void;
   saved: SavedTree[]; save: (name: string) => void;
   savedAction: (tree: SavedTree, action: 'load' | 'rename' | 'duplicate' | 'delete') => void;
-  query: string; setQuery: (query: string) => void; matches: Set<number> | null;
-  clusterHighlights: ReadonlySet<string>; toggleCluster: (mechanic: string) => void;
 };
-
-const nodeFilters = ['Allocated', 'Desired', 'Excluded', 'Locked', 'All passives'] as const;
-type NodeFilter = typeof nodeFilters[number];
 
 function highlightStatNumbers(text: string) {
   return text.split(/([+−-]?\d+(?:[.,]\d+)*(?:[-–]\d+(?:[.,]\d+)*)?(?:%|\+)?)/g)
@@ -29,17 +21,11 @@ function highlightStatNumbers(text: string) {
 }
 
 export default function AtlasSidebar(props: Props) {
-  const { tree, plan, prefs, tab, setTab, selected, onChoose, chooseEffect, focused, saved, save, savedAction, query, setQuery, matches } = props;
-  const [filter, setFilter] = useState<NodeFilter>('All passives');
-  const [limit, setLimit] = useState(55);
+  const { tree, plan, prefs, tab, setTab, saved, save, savedAction } = props;
+  const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set());
   const [name, setName] = useState('');
   const [budgetText, setBudgetText] = useState<string | undefined>();
   const sections = tab === 'Statistics' ? summarize(tree, plan) : [];
-  const counts = { Allocated: plan.allocated, Desired: plan.desired, Excluded: plan.excluded, Locked: plan.locked };
-  const nodes = tab === 'Nodes' ? [...tree.nodes.values()].filter(node =>
-    node.kind !== 'start' && node.kind !== 'banner' && (!matches || matches.has(node.id))
-    && (filter === 'All passives' || counts[filter].has(node.id)))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id) : [];
   return <aside className="atlas-sidebar" id="atlas-sidebar" aria-label="Atlas planning sidebar">
     <div className="atlas-tabs" role="tablist" aria-label="Planner panels">
       {tabs.map((item, i) => <button key={item} id={`atlas-tab-${i}`} role="tab" aria-selected={tab === item} aria-controls="atlas-panel" tabIndex={tab === item ? 0 : -1}
@@ -60,54 +46,23 @@ export default function AtlasSidebar(props: Props) {
           <strong>No passives allocated</strong>
           <p>Choose a passive on the tree to see its modifiers here.</p>
         </div>}
-        {sections.map(section => <section className="atlas-stat-section" key={section.title}>
-          <h3>{section.title}</h3>
+        {sections.map(section => <details className="atlas-stat-section" key={section.title}
+          open={!collapsedSections.has(section.title)} onToggle={event => {
+            const collapsed = !event.currentTarget.open;
+            setCollapsedSections(previous => {
+              if (previous.has(section.title) === collapsed) return previous;
+              const next = new Set(previous);
+              if (collapsed) next.add(section.title);
+              else next.delete(section.title);
+              return next;
+            });
+          }}>
+          <summary><ChevronRight size={13} aria-hidden="true"/>{section.title}</summary>
           <ul>{section.rows.map((row, i) => <li key={i}>
             {row.source && row.source !== section.rows[i - 1]?.source && <strong className="atlas-stat-source">{row.source}</strong>}
-            {highlightStatNumbers(row.amount
-              ? row.amount.before + (row.amount.showPlus && row.amount.value >= 0 ? '+' : '') + Number(row.amount.value.toFixed(3)) + '%' + row.amount.after
-              : row.text)}
+            {highlightStatNumbers(formatStat(row))}
           </li>)}</ul>
-        </section>)}
-      </>}
-      {tab === 'Nodes' && <>
-        <div className="atlas-panel-heading"><h2>Passives</h2><span>{nodes.length} shown by filter</span></div>
-        {selected && <section className="atlas-node-detail">
-          <div className="atlas-node-title"><h3>{selected.name}</h3><button aria-label="Center selected node" title="Center selected node" onClick={() => focused(selected)}><Crosshair size={15}/></button></div>
-          <p className="atlas-muted">{selected.mechanic} · {selected.kind === 'banner' ? 'Mechanic marker' : selected.kind}</p>
-          {selected.stats.map((stat, index) => <p key={index}>{stat}</p>)}
-          {selected.reminder.length > 0 && <details><summary>Details</summary>{selected.reminder.map((stat, index) => <p key={index}>{stat}</p>)}</details>}
-          {selected.kind === 'banner' && <div className="atlas-node-actions">
-            <button className="atlas-cluster-toggle" aria-pressed={props.clusterHighlights.has(selected.mechanic)} onClick={() => props.toggleCluster(selected.mechanic)}>Highlight matching clusters</button>
-          </div>}
-          {selected.kind !== 'banner' && selected.kind !== 'start' && <div className="atlas-node-actions">
-            <button onClick={() => onChoose(selected, 'primary')}>{prefs.mode === 'manual' ? plan.allocated.has(selected.id) ? 'Refund' : 'Allocate' : plan.desired.has(selected.id) ? 'Clear desired' : 'Mark desired'}</button>
-            <button onClick={() => onChoose(selected, 'lock')}><LockKeyhole size={13}/>{plan.locked.has(selected.id) ? 'Unlock' : 'Lock'}</button>
-            {prefs.mode === 'optimize' && <button onClick={() => onChoose(selected, 'exclude')}>{plan.excluded.has(selected.id) ? 'Include' : 'Exclude'}</button>}
-          </div>}
-          {selected.effects.length > 0 && <fieldset className="atlas-effects" disabled={!plan.allocated.has(selected.id)}>
-            <legend>Passive effect</legend>
-            {selected.effects.map(effect => <label key={effect.effect}>
-              <input type="radio" name="atlas-effect" checked={plan.effects.get(selected.id) === effect.effect} onChange={() => chooseEffect(selected, effect.effect)}/>
-              <span>{effect.stats.join(' ')}</span>
-            </label>)}
-          </fieldset>}
-        </section>}
-        <div className="atlas-node-filter">
-          <div className="atlas-search"><Search size={14} aria-hidden="true"/><input type="search" aria-label="Filter passives" placeholder="Filter passives" value={query} onChange={event => { setLimit(55); setQuery(event.target.value); }}/></div>
-          <select aria-label="Node state" value={filter} onChange={event => { setFilter(event.target.value as NodeFilter); setLimit(55); }}>
-            {nodeFilters.map(key => <option key={key} value={key}>{key}{key !== 'All passives' && ` (${counts[key].size})`}</option>)}
-          </select>
-        </div>
-        <ul className="atlas-node-list">
-          {nodes.slice(0, limit).map(node => <li key={node.id}><button onClick={() => focused(node)} aria-pressed={selected?.id === node.id}>
-            <span>{node.name}</span>
-            <span className="atlas-node-flags">{(['allocated', 'desired', 'excluded', 'locked'] as const).filter(key => plan[key].has(node.id)).map(key => <i className={`atlas-dot ${key}`} key={key} title={key} aria-label={key}/>)}</span>
-            <Crosshair size={13} aria-hidden="true"/>
-          </button></li>)}
-        </ul>
-        {!nodes.length && <p className="atlas-muted">No passives match this filter.</p>}
-        {nodes.length > limit && <button className="atlas-more" onClick={() => setLimit(limit + 55)}>Show more passives</button>}
+        </details>)}
       </>}
       {tab === 'Saved' && <>
         <div className="atlas-panel-heading"><h2>Saved trees</h2><span>{saved.length} on this device</span></div>
@@ -149,8 +104,8 @@ export default function AtlasSidebar(props: Props) {
         <label className="atlas-check"><input type="checkbox" disabled={!prefs.artwork} checked={props.animateArtwork} onChange={event => props.setPrefs({ animateArtwork: event.target.checked })}/>Animate Atlas rings</label>
         <label className="atlas-check"><input type="checkbox" checked={prefs.preview} onChange={event => props.setPrefs({ preview: event.target.checked })}/>Preview allocations and refunds</label>
         <details className="atlas-settings-help"><summary><CircleHelp size={15}/> Controls and data</summary>
-          <p>Drag or use arrow keys to pan. Scroll or use + and − to zoom. Press 0 to fit. Shift-click a passive to lock or unlock it.</p>
-          <p>Optimize connects desired and locked passives around exclusions. The result is approximate. Set a budget to track remaining points.</p>
+          <p>Drag or use arrow keys to pan. Scroll or use + and − to zoom. Press 0 to fit.</p>
+          <p>Optimize reroutes as you click to select, block, or reset passives. Right-click to block or unblock directly.</p>
           <p>Atlas data and artwork by <a href="https://github.com/grindinggear/atlastree-export">Grinding Gear Games</a>. Positioning, routing and link conventions adapted from <a href="https://github.com/Lilylicious/PathOfPathing">Path of Pathing</a> under the <a href={`${tree.folder}../LICENSE-path-of-pathing.txt`}>MIT license</a>.</p>
         </details>
       </>}

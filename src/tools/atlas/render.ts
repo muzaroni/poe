@@ -1,11 +1,12 @@
 import type { AtlasNode, Edge, Point, Tree } from './data';
+import { defaultMasteryColor } from './mastery';
 import type { Plan } from './planning';
 
 export type Camera = Point & { scale: number };
-export const colors = { allocated: '#85b8ff', desired: '#7cc0b3', excluded: '#dc8681', locked: '#aab4e6', match: '#ebe8c7' };
+export const colors = { allocated: '#85b8ff', desired: '#7ae095', excluded: '#ff6255', match: '#ebe8c7' };
 const refundColor = '#ff6255';
 const previewColor = '#7ae095';
-const clusterColor = '#ffdb48';
+const masteryFadeMs = 250;
 
 export function traceEdge(path: Path2D, { a, b, arc }: Edge) {
   if (arc) {
@@ -33,7 +34,7 @@ export async function loadArtwork(tree: Tree) {
 
 type VisualState = {
   plan: Plan; matches: Set<number> | null; preview: number[]; refund: Set<number>;
-  clusterHighlights: ReadonlySet<string>; hovered?: number; focused?: number; artwork: boolean;
+  clusterHighlights: ReadonlySet<string>; hovered?: number; artwork: boolean; darkMode: boolean; optimizing: boolean;
 };
 
 function blueShadowShade(red: number, blue: number) {
@@ -123,7 +124,7 @@ function prepareNotableFrames(image: HTMLImageElement | undefined) {
   return frames;
 }
 
-export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>) {
+export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>, masteryColors: ReadonlyMap<string, string>) {
   const base = new Path2D();
   for (const edge of tree.edges) if (!edge.gateway) traceEdge(base, edge);
   const start = tree.nodes.get(tree.start)!;
@@ -136,6 +137,8 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>) 
   const groupBackground = prepareGroupBackground(groupSheet && images.get(groupSheet.filename));
   const frameSheet = tree.sprites.frame;
   const notableFrames = prepareNotableFrames(frameSheet && images.get(frameSheet.filename));
+  const masteries = [...tree.nodes.values()].filter(node => node.kind === 'banner');
+  const fades = new Map<string, { from: number; opacity: number; target: number; started: number }>();
   // The export combines the rings in one image. Split it at the dark gaps
   // between bands so each moving band can rotate over the stationary bronze.
   const fixed = new Path2D();
@@ -172,8 +175,24 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>) 
     }
   }
 
-  function paintTree(ctx: CanvasRenderingContext2D, width: number, height: number, dpr: number, camera: Camera, state: VisualState) {
-    const { plan, matches, preview, refund, clusterHighlights, hovered, focused, artwork } = state;
+  function paintTree(ctx: CanvasRenderingContext2D, width: number, height: number, dpr: number, camera: Camera, state: VisualState, now: number) {
+    const { plan, matches, preview, refund, clusterHighlights, hovered, artwork, darkMode, optimizing } = state;
+    let fading = false;
+    for (const mechanic of clusterHighlights) {
+      if (!fades.has(mechanic)) fades.set(mechanic, { from: 0, opacity: 0, target: 1, started: now });
+    }
+    for (const [mechanic, fade] of fades) {
+      const target = Number(clusterHighlights.has(mechanic));
+      if (target !== fade.target) {
+        fade.from = fade.opacity;
+        fade.target = target;
+        fade.started = now;
+      }
+      const progress = Math.min(1, (now - fade.started) / masteryFadeMs);
+      fade.opacity = fade.from + (fade.target - fade.from) * (progress * progress * (3 - 2 * progress));
+      if (progress < 1) fading = true;
+      else if (!target) fades.delete(mechanic);
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     ctx.translate(camera.x, camera.y);
@@ -183,16 +202,16 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>) 
     const right = left + width / camera.scale;
     const bottom = top + height / camera.scale;
     const visible = (x: number, y: number, margin: number) => x >= left - margin && x <= right + margin && y >= top - margin && y <= bottom + margin;
-    function sprite(family: string, icon: string, x: number, y: number, source?: CanvasImageSource | null) {
+    function sprite(family: string, icon: string, x: number, y: number, source?: CanvasImageSource | null, scale = 2) {
       const sheet = tree.sprites[family];
       const rect = sheet?.coords[icon];
       const image = source ?? (sheet && images.get(sheet.filename));
       if (!rect || !image) return;
       ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h,
-        x - rect.w, y - rect.h, rect.w * 2, rect.h * 2);
+        x - rect.w * scale / 2, y - rect.h * scale / 2, rect.w * scale, rect.h * scale);
     }
     if (artwork) {
-      ctx.globalAlpha = .72;
+      ctx.globalAlpha = darkMode ? .62 : .72;
       for (const group of tree.groups) {
         const background = group.background!;
         if (visible(group.x, group.y, 1000)) {
@@ -224,8 +243,41 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>) 
       ctx.lineWidth = Math.max(worldWidth, screenWidth / camera.scale);
       ctx.stroke(path);
     };
+    for (const node of masteries) {
+      const opacity = fades.get(node.mechanic)?.opacity ?? 0;
+      const inspecting = node.id === hovered;
+      if (!opacity && !inspecting) continue;
+      const radius = Math.max(node.size * 1.04, 7.5 / camera.scale);
+      const glowRadius = radius * 1.85;
+      if (!visible(node.x, node.y, glowRadius)) continue;
+      const color = masteryColors.get(node.mechanic) ?? defaultMasteryColor;
+      if (opacity) {
+        const glow = ctx.createRadialGradient(node.x, node.y, radius * .72, node.x, node.y, glowRadius);
+        glow.addColorStop(0, color);
+        glow.addColorStop(1, 'transparent');
+        ctx.globalAlpha = .72 * opacity;
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+        const family = tree.sprites.masteryOverlay?.coords[node.icon] ? 'masteryOverlay' : 'mastery';
+        const rect = tree.sprites[family]?.coords[node.icon];
+        if (rect) {
+          ctx.globalAlpha = opacity;
+          const size = Math.max(node.size * 2.75, 19 / camera.scale);
+          sprite(family, node.icon, node.x, node.y, undefined, size / Math.max(rect.w, rect.h));
+        }
+      }
+      ctx.globalAlpha = Math.max(opacity, inspecting ? .68 : 0);
+      const ring = new Path2D();
+      ring.arc(node.x, node.y, radius, 0, Math.PI * 2);
+      stroke(ring, color, 12, 2);
+      ctx.globalAlpha = 1;
+    }
+    ctx.globalAlpha = darkMode ? .65 : 1;
     stroke(base, '#0c0906b3', 17, 1);
     stroke(base, '#695638', 10, .7);
+    ctx.globalAlpha = 1;
     stroke(activeLines, '#2a4b75', 36, 2.3);
     stroke(activeLines, colors.allocated, 14, 1);
     ctx.setLineDash([125, 100]);
@@ -245,15 +297,19 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>) 
       const active = allocated(node.id);
       const projected = previewIndex.has(node.id) && !active;
       const matched = matches?.has(node.id);
-      const isFocused = node.id === focused || node.id === hovered;
-      const isClusterHighlight = node.kind === 'banner' && clusterHighlights.has(node.mechanic);
-      const marker = refund.has(node.id) ? refundColor : projected ? previewColor : plan.locked.has(node.id) ? colors.locked : plan.excluded.has(node.id) ? colors.excluded : plan.desired.has(node.id) ? colors.desired : undefined;
-      const attentionRing = !projected && (matched || isFocused);
-      ctx.globalAlpha = matches && !matched && !active && !marker && !isFocused && !isClusterHighlight ? .38 : 1;
+      const isFocused = node.id === hovered;
+      const masteryOpacity = node.kind === 'banner' ? fades.get(node.mechanic)?.opacity ?? 0 : 0;
+      const constraintColor = plan.excluded.has(node.id) ? colors.excluded : plan.desired.has(node.id) ? colors.desired : undefined;
+      const marker = refund.has(node.id) ? refundColor : projected ? previewColor : constraintColor;
+      const attentionRing = !projected && (isFocused || (matched && !fades.has(node.mechanic)))
+        && !(node.kind === 'banner' && (masteryOpacity || isFocused));
+      const dimmed = (darkMode || matches !== null) && !matched && !active && !marker && !isFocused && !masteryOpacity;
+      ctx.globalAlpha = dimmed ? .38 : 1;
       if (node.kind === 'start') {
         sprite('startNode', 'AtlasPassiveSkillScreenStart', node.x, node.y);
       } else if (node.kind === 'banner') {
-        if (!isClusterHighlight && !matched && !isFocused) ctx.globalAlpha *= .84;
+        if (!matched && !isFocused) ctx.globalAlpha *= .84;
+        ctx.globalAlpha *= 1 - masteryOpacity;
         sprite('mastery', node.icon, node.x, node.y);
       } else {
         const on = active ? 'Active' : 'Inactive';
@@ -265,24 +321,24 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>) 
         sprite('frame', frameKey, node.x, node.y, node.kind === 'notable' && !active ? notableFrames : undefined);
       }
       ctx.globalAlpha = 1;
-      if (isClusterHighlight) {
-        const radius = Math.max(node.size * .82, 8 / camera.scale);
-        const halo = new Path2D();
-        halo.arc(node.x, node.y, radius * 1.4, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffce3138';
-        ctx.fill(halo);
+      if (marker || attentionRing) {
+        const radius = node.size * .58 + (matched ? 23 : 9);
         const ring = new Path2D();
-        ring.arc(node.x, node.y, radius, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffdb48d9';
-        ctx.fill(ring);
-        stroke(ring, '#382709', 38, 5);
-        stroke(ring, clusterColor, 18, 2.8);
-      } else if (marker || attentionRing) {
-        const ring = new Path2D();
-        ring.arc(node.x, node.y, node.size * .58 + (matched ? 23 : 9), 0, Math.PI * 2);
-        stroke(ring, marker ?? colors.match, 12, isFocused || matched ? 1.6 : 1.25);
+        if (optimizing && constraintColor && marker === constraintColor) {
+          const markerRadius = Math.max(radius + 7, 4.5 / camera.scale);
+          ring.arc(node.x, node.y, markerRadius, 0, Math.PI * 2);
+          ctx.save();
+          ctx.shadowColor = constraintColor;
+          ctx.shadowBlur = dpr * Math.max(5, Math.min(12, markerRadius * camera.scale * .7));
+          stroke(ring, constraintColor, 19, isFocused || matched ? 2.6 : 2.15);
+          ctx.restore();
+        } else {
+          ring.arc(node.x, node.y, radius, 0, Math.PI * 2);
+          stroke(ring, marker ?? colors.match, 12, isFocused || matched ? 1.6 : 1.25);
+        }
       }
     }
+    return fading;
   }
   return { paintTree, paintBackdrop, hasBackdrop: backdrop !== null };
 }

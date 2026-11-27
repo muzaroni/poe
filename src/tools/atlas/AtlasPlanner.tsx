@@ -3,7 +3,7 @@ import { Clipboard, Download, PanelRightClose, PanelRightOpen, Redo2, RotateCcw,
 import AtlasViewport, { type EffectPickerAnchor } from './AtlasViewport';
 import AtlasSidebar, { type Tab } from './AtlasSidebar';
 import { isVariant, latest, loadTree, selectable, variantLabels, versions, type AtlasNode, type Tree, type Variant } from './data';
-import { deallocate, emptyPlan, optimize, routesFrom, validatePlan, type Plan } from './planning';
+import { cycleOptimizerNode, deallocate, emptyPlan, optimize, routesFrom, validatePlan, type Plan } from './planning';
 import {
   decode, defaultPreferences, encode, officialUrl, parseImport, readLocal, readLocation, shareUrl, textSizeRange, writeLocal,
   type Preferences, type SavedTree,
@@ -33,8 +33,7 @@ export default function AtlasPlanner({ base }: { base: string }) {
   const [query, setQuery] = useState('');
   const [mechanic, setMechanic] = useState('');
   const [clusterHighlights, setClusterHighlights] = useState<Set<string>>(() => new Set());
-  const [selected, setSelected] = useState<number>();
-  const [focus, setFocus] = useState<{ id: number } | null>(null);
+  const [masteryColors, setMasteryColors] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [effectPicker, setEffectPicker] = useState<EffectPickerAnchor>();
   const [modal, setModal] = useState<Modal>();
   const [draft, setDraft] = useState('');
@@ -82,8 +81,6 @@ export default function AtlasPlanner({ base }: { base: string }) {
 
   function install(nextTree: Tree, nextPlan: Plan) {
     setWorkspace({ tree: nextTree, history: historyOf(nextPlan) });
-    setFocus(null);
-    setSelected(undefined);
     setMechanic('');
     setClusterHighlights(new Set());
     record(nextTree, nextPlan);
@@ -182,13 +179,6 @@ export default function AtlasPlanner({ base }: { base: string }) {
     }
   }
 
-  function showNode(node: AtlasNode, center = false) {
-    setSelected(node.id);
-    setTab('Nodes');
-    if (prefs.collapsed) setPrefs({ collapsed: false });
-    if (center) setFocus({ id: node.id });
-  }
-
   function toggleCluster(mechanicName: string) {
     setClusterHighlights(previous => {
       const next = new Set(previous);
@@ -200,74 +190,42 @@ export default function AtlasPlanner({ base }: { base: string }) {
   function chooseEffect(node: AtlasNode, effect: number) {
     if (!plan?.allocated.has(node.id) || !node.effects.some(item => item.effect === effect)) return;
     commit({ ...plan, effects: new Map(plan.effects).set(node.id, effect) });
-    setEffectPicker(undefined);
   }
 
-  function choose(node: AtlasNode, action: 'primary' | 'exclude' | 'lock' | 'inspect', point?: EffectPickerAnchor['point']) {
+  function commitOptimized(next: Plan) {
+    if (!tree) return;
+    const result = optimize(tree, next, prefs.effort);
+    if (!result) { setMessage('That change would leave a selected passive unreachable.'); return; }
+    commit(result);
+    return result;
+  }
+
+  function choose(node: AtlasNode, action: 'primary' | 'exclude' | 'inspect', point: EffectPickerAnchor['point']) {
     if (!tree || !plan || !routes || busy) return;
     if (node.kind === 'banner' && action === 'primary') { toggleCluster(node.mechanic); return; }
-    if (action === 'inspect' && point && node.effects.length && plan.allocated.has(node.id)) {
-      setEffectPicker({ id: node.id, point });
+    if (action === 'inspect') {
+      if (node.effects.length && plan.allocated.has(node.id)) setEffectPicker({ id: node.id, point });
       return;
     }
-    if (action === 'inspect' || !selectable(tree, node.id)) { showNode(node); return; }
+    if (!selectable(tree, node.id)) return;
     const id = node.id;
-    const openEffects = () => {
-      if (point) setEffectPicker({ id, point });
-      else showNode(node);
-    };
     setMessage('');
-    if (action === 'exclude') {
-      if (plan.locked.has(id)) { setMessage('Unlock this passive before excluding it.'); return; }
-      const excluded = new Set(plan.excluded);
-      if (excluded.delete(id)) { commit({ ...plan, excluded }); return; }
-      const next = plan.allocated.has(id) ? deallocate(tree, plan, id) : plan;
-      if (!next) { setMessage('This passive supports a locked allocation.'); return; }
-      const desired = new Set(plan.desired);
-      desired.delete(id);
-      excluded.add(id);
-      commit({ ...next, desired, excluded });
-      return;
-    }
-    if (action === 'lock') {
-      const locked = new Set(plan.locked);
-      if (locked.delete(id)) { commit({ ...plan, locked }); return; }
-      if (!routes.distance.has(id)) { setMessage('This passive cannot be reached around the exclusions.'); return; }
-      locked.add(id);
-      commit({ ...plan, locked, allocated: new Set([...plan.allocated, ...routes.path(id).path]) });
-      if (node.effects.length && !plan.effects.has(id)) openEffects();
-      return;
-    }
     if (prefs.mode === 'optimize') {
-      const desired = new Set(plan.desired);
-      if (plan.excluded.has(id)) { setMessage('Include this passive before marking it desired.'); return; }
-      if (!desired.delete(id)) desired.add(id);
-      commit({ ...plan, desired });
+      const next = commitOptimized(cycleOptimizerNode(plan, id, action === 'exclude'));
+      if (next?.desired.has(id) && node.effects.length) {
+        setEffectPicker({ id, point });
+      }
       return;
     }
     if (plan.allocated.has(id)) {
-      if (point && node.effects.length) { openEffects(); return; }
-      const next = deallocate(tree, plan, id);
-      if (!next) { setMessage('Refunding this passive would disconnect a locked allocation.'); return; }
-      commit(next);
+      commit(deallocate(tree, plan, id));
       setEffectPicker(undefined);
     } else if (routes.distance.has(id)) {
       commit({ ...plan, allocated: new Set([...plan.allocated, ...routes.path(id).path]) });
-      if (node.effects.length) openEffects();
+      if (node.effects.length) setEffectPicker({ id, point });
     } else {
       setMessage('This passive cannot be reached around the exclusions.');
     }
-  }
-
-  function runOptimize() {
-    if (!tree || !plan) return;
-    if (!plan.desired.size && !plan.locked.size) { setMessage('Mark desired passives or lock existing allocations first.'); return; }
-    const next = optimize(tree, plan, prefs.effort);
-    if (!next) { setMessage('A required passive is unreachable around the exclusions.'); return; }
-    commit(next);
-    const needsEffect = [...next.allocated].map(id => tree.nodes.get(id)!).find(node => node.effects.length && !next.effects.has(node.id));
-    if (needsEffect) showNode(needsEffect);
-    setMessage(`Approximate route uses ${next.allocated.size} points.${next.allocated.size > next.budget ? ' This exceeds the point budget.' : ''}`);
   }
 
   function saveList(items: SavedTree[]) {
@@ -315,14 +273,26 @@ export default function AtlasPlanner({ base }: { base: string }) {
       <div className="atlas-toolbar" role="group" aria-label="Atlas toolbar">
         <div className="atlas-selectors">
           <label><span className="atlas-tool-label">Tree</span><select aria-label="Atlas tree version" disabled={busy} value={`${tree.version}:${tree.variant}`}
-            onChange={event => { const [version, variant] = event.target.value.split(':'); if (isVariant(variant)) void openSnapshot(version, variant); }}>
+            onChange={event => {
+              const [version, variant] = event.target.value.split(':');
+              if (!isVariant(variant)) return;
+              // The 3.30.0c export retains all launch-day node and effect IDs and paths.
+              const upgrade = tree.version === '3.30.0' && version === '3.30.0c' && tree.variant === variant;
+              void openSnapshot(version, variant, upgrade ? plan : undefined);
+            }}>
             {versions.flatMap(version => (['league', 'standard'] as const).map(variant => <option value={`${version}:${variant}`} key={`${version}:${variant}`}>{version} · {variantLabels[variant]}</option>))}
           </select></label>
           <div className="atlas-modes" role="group" aria-label="Planning mode">
             <button aria-pressed={prefs.mode === 'manual'} onClick={() => { setPrefs({ mode: 'manual' }); setMessage(''); }}>Manual</button>
-            <button aria-pressed={prefs.mode === 'optimize'} onClick={() => { setPrefs({ mode: 'optimize' }); setMessage(''); }}>Optimize</button>
+            <button aria-pressed={prefs.mode === 'optimize'} disabled={busy} onClick={() => {
+              if (prefs.mode === 'optimize') return;
+              setPrefs({ mode: 'optimize' });
+              setMessage('');
+              if (plan.desired.size) commitOptimized(plan);
+            }}>Optimize</button>
           </div>
-          {prefs.mode === 'optimize' && <button className="atlas-run" disabled={busy} onClick={runOptimize}>Run optimizer</button>}
+          <label className="atlas-dark-mode"><input type="checkbox" checked={prefs.darkMode}
+            onChange={event => setPrefs({ darkMode: event.target.checked })}/>Dark mode</label>
         </div>
         <div className="atlas-points" aria-live="polite">
           <span><strong>{plan.allocated.size}</strong><small>Allocated</small></span>
@@ -341,13 +311,11 @@ export default function AtlasPlanner({ base }: { base: string }) {
         </div>
       </div>
       <div className={`atlas-workspace${prefs.collapsed ? ' atlas-collapsed' : ''}`}>
-        <AtlasViewport key={`${tree.version}:${tree.variant}`} {...{ tree, plan, matches, query, mechanic, setQuery, setMechanic, routes, focus, clusterHighlights, toggleCluster }}
-          mode={prefs.mode} artwork={prefs.artwork} animateArtwork={animateArtwork} preview={prefs.preview} onChoose={choose}
-          effectPicker={effectPicker} chooseEffect={chooseEffect} dismissEffects={() => setEffectPicker(undefined)}/>
-        {!prefs.collapsed && <AtlasSidebar {...{ tree, plan, prefs, animateArtwork, tab, setTab, setPrefs, saved, save, savedAction, query, setQuery, matches, clusterHighlights, toggleCluster }}
-          selected={selected === undefined ? undefined : tree.nodes.get(selected)} focused={node => showNode(node, true)} onChoose={choose}
-          setBudget={budget => commit({ ...plan, budget })}
-          chooseEffect={chooseEffect}/>}
+        <AtlasViewport key={`${tree.version}:${tree.variant}`} {...{ tree, plan, matches, query, mechanic, setQuery, setMechanic, routes, clusterHighlights, toggleCluster }}
+          mode={prefs.mode} darkMode={prefs.darkMode} artwork={prefs.artwork} animateArtwork={animateArtwork} preview={prefs.preview} onChoose={choose}
+          effectPicker={effectPicker} chooseEffect={chooseEffect} setEffectPicker={setEffectPicker} masteryColors={masteryColors} onMasteryColors={setMasteryColors}/>
+        {!prefs.collapsed && <AtlasSidebar {...{ tree, plan, prefs, animateArtwork, tab, setTab, setPrefs, saved, save, savedAction }}
+          setBudget={budget => commit({ ...plan, budget })}/>}
         {(message || busy) && <div className="atlas-notice" role="status">{busy ? 'Opening Atlas tree…' : message}
           {!busy && <button aria-label="Dismiss message" onClick={() => setMessage('')}><X size={14}/></button>}
         </div>}
@@ -366,7 +334,7 @@ export default function AtlasPlanner({ base }: { base: string }) {
           <input id="atlas-import-link" required value={draft} onChange={event => setDraft(event.target.value)} placeholder="https://…" autoFocus />
           <div className="atlas-dialog-actions"><button type="submit" className="atlas-primary" disabled={busy}>Import tree</button></div>
         </form>}
-        {modal === 'reset' && <><p>Clear allocated, desired, excluded and locked passives from the current tree. You can undo this.</p>
+        {modal === 'reset' && <><p>Clear allocations, selections, and blocks from the current tree. You can undo this.</p>
           <div className="atlas-dialog-actions"><button onClick={close}>Cancel</button><button className="atlas-primary" onClick={() => { commit(emptyPlan(plan.budget)); setMessage(''); close(); }}>Reset tree</button></div>
         </>}
         {typeof modal === 'object' && (modal.action === 'rename' ?

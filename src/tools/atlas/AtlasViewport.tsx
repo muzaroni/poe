@@ -1,28 +1,32 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CircleDot, LocateFixed, Minus, Plus, Search, X } from 'lucide-react';
+import { LocateFixed, Minus, Plus, Search, X } from 'lucide-react';
 import type { AtlasNode, Point, Tree } from './data';
-import AtlasEffectPicker from './AtlasEffectPicker';
+import AtlasNodePopup, { type PopupFooter } from './AtlasNodePopup';
+import AtlasMasteryIcon, { masteryTint } from './AtlasMasteryIcon';
+import { defaultMasteryColor, sampleMasteryColors } from './mastery';
 import { hitNode, loadArtwork, makeRenderer, type Camera } from './render';
 import { deallocate, type Plan, type routesFrom } from './planning';
 
 export type EffectPickerAnchor = { id: number; point: Point };
+type NodeAnchor = { node: AtlasNode; x: number; y: number };
 
 type Props = {
   tree: Tree; plan: Plan; matches: Set<number> | null; query: string; mechanic: string;
   setQuery: (query: string) => void; setMechanic: (mechanic: string) => void;
-  mode: 'manual' | 'optimize'; artwork: boolean; animateArtwork: boolean; preview: boolean;
+  mode: 'manual' | 'optimize'; darkMode: boolean; artwork: boolean; animateArtwork: boolean; preview: boolean;
   clusterHighlights: ReadonlySet<string>;
   toggleCluster: (mechanic: string) => void;
   routes: ReturnType<typeof routesFrom>;
-  focus: { id: number } | null;
-  onChoose: (node: AtlasNode, action: 'primary' | 'exclude' | 'lock' | 'inspect', point?: Point) => void;
+  onChoose: (node: AtlasNode, action: 'primary' | 'exclude' | 'inspect', point: Point) => void;
   effectPicker?: EffectPickerAnchor;
   chooseEffect: (node: AtlasNode, effect: number) => void;
-  dismissEffects: () => void;
+  setEffectPicker: (anchor: EffectPickerAnchor | undefined) => void;
+  masteryColors: ReadonlyMap<string, string>;
+  onMasteryColors: (colors: ReadonlyMap<string, string>) => void;
 };
 
 export default function AtlasViewport(props: Props) {
-  const { tree, plan, matches, query, mechanic, setQuery, setMechanic, mode, artwork, animateArtwork, preview, clusterHighlights, toggleCluster, routes, focus, onChoose, effectPicker, chooseEffect, dismissEffects } = props;
+  const { tree, plan, matches, query, mechanic, setQuery, setMechanic, mode, darkMode, artwork, animateArtwork, preview, clusterHighlights, toggleCluster, routes, onChoose, effectPicker, chooseEffect, setEffectPicker, masteryColors, onMasteryColors } = props;
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const backdrop = useRef<HTMLCanvasElement>(null);
@@ -33,8 +37,11 @@ export default function AtlasViewport(props: Props) {
   const render = useRef<ReturnType<typeof makeRenderer> | null>(null);
   const frame = useRef(0);
   const dirty = useRef(true);
+  const fading = useRef(false);
   const motion = useRef({ enabled: false, lastPaint: 0, seconds: 0 });
-  const [hover, setHover] = useState<{ node: AtlasNode; x: number; y: number } | null>(null);
+  const [hover, setHover] = useState<NodeAnchor | null>(null);
+  const [pinned, setPinned] = useState<NodeAnchor | null>(null);
+  const [hideHover, setHideHover] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [loaded, setLoaded] = useState(false);
@@ -59,9 +66,9 @@ export default function AtlasViewport(props: Props) {
     const animation = motion.current;
     const animate = visual.current.artwork && painter.hasBackdrop && animation.enabled;
     const { width, height, dpr } = size.current;
-    if (shouldDrawTree) {
+    if (shouldDrawTree || fading.current) {
       const ctx = canvas.current?.getContext('2d');
-      if (ctx) painter.paintTree(ctx, width, height, dpr, camera.current, visual.current);
+      fading.current = ctx ? painter.paintTree(ctx, width, height, dpr, camera.current, visual.current, now) : false;
     }
     const elapsed = now - animation.lastPaint;
     if (shouldDrawTree || (animate && elapsed >= 32)) {
@@ -70,7 +77,7 @@ export default function AtlasViewport(props: Props) {
       const ctx = backdrop.current?.getContext('2d');
       if (ctx) painter.paintBackdrop(ctx, width, height, dpr, camera.current, visual.current.artwork, animation.seconds);
     }
-    if (animate) frame.current = requestAnimationFrame(paint);
+    if (animate || fading.current) frame.current = requestAnimationFrame(paint);
   }
 
   function fit() {
@@ -117,7 +124,7 @@ export default function AtlasViewport(props: Props) {
     observer.observe(element);
     function wheel(event: WheelEvent) {
       event.preventDefault();
-      dismissEffects();
+      setEffectPicker(undefined);
       const rect = surface.getBoundingClientRect();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 300 : 1);
       zoomAt(Math.exp(-Math.max(-250, Math.min(250, delta)) * .0018), event.clientX - rect.left, event.clientY - rect.top);
@@ -137,36 +144,72 @@ export default function AtlasViewport(props: Props) {
     setFailure(false);
     loadArtwork(tree).then(images => {
       if (!active) return;
-      render.current = makeRenderer(tree, images);
+      const palette = sampleMasteryColors(tree, images);
+      render.current = makeRenderer(tree, images, palette);
+      onMasteryColors(palette);
       setLoaded(true);
       queueDraw();
     }).catch(() => { if (active) setFailure(true); });
     return () => { active = false; };
-  }, [tree, artAttempt]);
+  }, [tree, artAttempt, onMasteryColors]);
 
   useEffect(() => {
-    if (!focus) return;
-    const node = tree.nodes.get(focus.id);
-    if (!node) return;
-    const { width, height, fit: fitScale } = size.current;
-    const scale = Math.max(camera.current.scale, fitScale * 3);
-    camera.current = { x: width / 2 - node.x * scale, y: height / 2 - node.y * scale, scale };
-    atFit.current = false;
-    setZoom(Math.round(scale / fitScale * 100));
-    setHover(null);
-    queueDraw();
-  }, [focus, tree]);
+    function trackControl(event: KeyboardEvent) {
+      if (event.key === 'Control') setHideHover(event.ctrlKey);
+    }
+    function clearControl() { setHideHover(false); }
+    window.addEventListener('keydown', trackControl);
+    window.addEventListener('keyup', trackControl);
+    window.addEventListener('blur', clearControl);
+    return () => {
+      window.removeEventListener('keydown', trackControl);
+      window.removeEventListener('keyup', trackControl);
+      window.removeEventListener('blur', clearControl);
+    };
+  }, []);
 
   const effectNode = effectPicker && plan.allocated.has(effectPicker.id) ? tree.nodes.get(effectPicker.id) : undefined;
-  const hoverId = effectNode ? undefined : hover?.node.id;
-  const route = hoverId !== undefined && !plan.allocated.has(hoverId) && routes.distance.has(hoverId)
-    && hover?.node.kind !== 'start' ? routes.path(hoverId) : null;
-  const removal = hoverId !== undefined && mode === 'manual' && !hover?.node.effects.length && plan.allocated.has(hoverId) ? deallocate(tree, plan, hoverId) : undefined;
-  const refundCount = removal ? plan.allocated.size - removal.allocated.size : 0;
+  const mechanicIcon = tree.clusterIcons.get(mechanic);
+  const hoverNode = effectNode ? undefined : hover?.node;
+
+  function routeFor(node?: AtlasNode) {
+    return mode === 'manual' && node && node.kind !== 'start' && !plan.allocated.has(node.id) && routes.distance.has(node.id)
+      ? routes.path(node.id) : undefined;
+  }
+  function removalFor(node?: AtlasNode) {
+    return mode === 'manual' && node && plan.allocated.has(node.id) ? deallocate(tree, plan, node.id) : undefined;
+  }
+  const route = routeFor(hoverNode);
+  const removal = removalFor(hoverNode);
+
+  function popupFooter(node: AtlasNode): PopupFooter | undefined {
+    if (node.kind === 'start' || node.effects.length) return;
+    if (node.kind === 'banner') return { text: clusterHighlights.has(node.mechanic) ? 'Click to clear cluster highlights' : 'Click to highlight matching clusters' };
+    if (mode === 'optimize') return { text: plan.excluded.has(node.id) ? 'Click to reset' : plan.desired.has(node.id) ? 'Click to block' : 'Click to select' };
+    if (plan.excluded.has(node.id)) return { text: 'Excluded' };
+    if (plan.allocated.has(node.id)) {
+      const next = node === hoverNode ? removal : removalFor(node);
+      const refundCount = next ? plan.allocated.size - next.allocated.size : 0;
+      return { text: `Refund ${refundCount} ${refundCount === 1 ? 'point' : 'points'}`, tone: preview ? 'refund' : undefined };
+    }
+    const path = node === hoverNode ? route : routeFor(node);
+    return path ? { text: `+${path.path.length} ${path.path.length === 1 ? 'point' : 'points'}`, tone: 'cost' } : { text: 'No available route' };
+  }
+
+  function popupProps(node: AtlasNode) {
+    return {
+      node,
+      selected: plan.effects.get(node.id),
+      icon: node.kind === 'banner' ? <AtlasMasteryIcon tree={tree} icon={node.icon}/> : undefined,
+      titleColor: node.kind === 'banner' ? masteryColors.get(node.mechanic) ?? defaultMasteryColor : undefined,
+      footer: popupFooter(node),
+    };
+  }
+
   useLayoutEffect(() => {
     motion.current.enabled = animateArtwork;
     visual.current = {
-      plan, matches, clusterHighlights, artwork, hovered: effectNode?.id ?? hoverId, focused: focus?.id,
+      plan, matches, clusterHighlights, artwork, darkMode, hovered: effectNode?.id ?? hoverNode?.id, optimizing: mode === 'optimize',
       preview: preview && route ? [route.anchor, ...route.path] : [],
       refund: new Set(preview && removal ? [...plan.allocated].filter(id => !removal.allocated.has(id)) : []),
     };
@@ -182,16 +225,15 @@ export default function AtlasViewport(props: Props) {
     return hitNode(tree, (x - view.x) / view.scale, (y - view.y) / view.scale, view.scale);
   }
   function closeEffects() {
-    dismissEffects();
+    setEffectPicker(undefined);
     setHover(null);
     canvas.current?.focus({ preventScroll: true });
   }
-  const effectRefund = effectNode && mode === 'manual' ? deallocate(tree, plan, effectNode.id) : undefined;
 
-  return <div className="atlas-viewport" ref={host} aria-label="Atlas tree viewport">
+  return <div className="atlas-viewport" data-dark-mode={darkMode || undefined} ref={host} aria-label="Atlas tree viewport">
     <canvas ref={backdrop} className="atlas-backdrop" aria-hidden="true" />
-    <canvas ref={canvas} data-interaction={dragging ? 'drag' : loaded && hover ? 'node' : undefined}
-      aria-label="Interactive Atlas tree. Use the Nodes tab for a searchable keyboard-accessible list."
+    <canvas ref={canvas} data-interaction={dragging ? 'drag' : undefined}
+      aria-label="Interactive Atlas tree"
       tabIndex={0}
       onKeyDown={event => {
         const offsets: Record<string, [number, number]> = { ArrowLeft: [70, 0], ArrowRight: [-70, 0], ArrowUp: [0, 70], ArrowDown: [0, -70] };
@@ -213,6 +255,7 @@ export default function AtlasViewport(props: Props) {
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={event => {
+        setHideHover(event.ctrlKey);
         const { x, y } = point(event);
         const gesture = drag.current;
         if (gesture && gesture.pointer === event.pointerId) {
@@ -240,7 +283,11 @@ export default function AtlasViewport(props: Props) {
         const node = nodeAt(x, y);
         if (event.pointerType === 'mouse') setHover(node ? { node, x, y } : null);
         if (gesture.moved || event.button !== 0 || !loaded) return;
-        if (node) onChoose(node, event.shiftKey ? 'lock' : event.altKey ? 'inspect' : 'primary', { x, y });
+        if (!node) return;
+        if (event.altKey) {
+          setEffectPicker(undefined);
+          setPinned({ node, x, y });
+        } else onChoose(node, 'primary', { x, y });
       }}
       onLostPointerCapture={() => { drag.current = null; setDragging(false); }}
       onPointerCancel={() => { drag.current = null; setDragging(false); setHover(null); }}
@@ -250,8 +297,7 @@ export default function AtlasViewport(props: Props) {
         const { x, y } = point(event);
         const node = nodeAt(x, y);
         if (node) setHover({ node, x, y });
-        if (loaded && node && mode === 'optimize') onChoose(node, 'exclude');
-        else if (loaded && node) onChoose(node, 'inspect');
+        if (loaded && node) onChoose(node, mode === 'optimize' ? 'exclude' : 'inspect', { x, y });
       }} />
     <div className="atlas-filters">
       <div className="atlas-search">
@@ -263,33 +309,19 @@ export default function AtlasViewport(props: Props) {
         <option value="">All mechanics</option>
         {tree.mechanics.map(name => <option key={name}>{name}</option>)}
       </select>
-      {tree.clusterMechanics.has(mechanic) && <button className="atlas-cluster-toggle" type="button" aria-pressed={clusterHighlights.has(mechanic)}
-        aria-label={`Highlight ${mechanic} clusters`} title={`Highlight ${mechanic} clusters`} onClick={() => toggleCluster(mechanic)}><CircleDot size={19}/></button>}
+      {mechanicIcon && <button className="atlas-cluster-toggle" type="button" aria-pressed={clusterHighlights.has(mechanic)}
+        style={masteryTint(masteryColors.get(mechanic))}
+        aria-label={`Highlight ${mechanic} clusters`} title={`Highlight ${mechanic} clusters`} onClick={() => toggleCluster(mechanic)}><AtlasMasteryIcon tree={tree} icon={mechanicIcon}/></button>}
       {matches && <span className="atlas-match-count" role="status">{matches.size} {matches.size === 1 ? 'match' : 'matches'}</span>}
     </div>
     {!loaded && <div className="atlas-stage-message">{failure ? <>Could not load the Atlas artwork. <button onClick={() => setArtAttempt(i => i + 1)}>Retry</button></> : 'Loading Atlas artwork…'}</div>}
-    {loaded && hover && !effectNode && <div className="atlas-tooltip" role="tooltip" style={{
-      left: Math.max(8, Math.min(size.current.width - 322, hover.x + 16)), top: hover.y > size.current.height * .55 ? undefined : Math.max(8, hover.y + 16),
-      bottom: hover.y > size.current.height * .55 ? Math.max(8, size.current.height - hover.y + 14) : undefined,
-    }}>
-      <strong>{hover.node.name}</strong>
-      <small>{hover.node.kind === 'banner' ? 'Mechanic' : hover.node.kind === 'start' ? 'Starting point' : `${hover.node.kind} passive`}{hover.node.kind !== 'banner' && hover.node.kind !== 'start' && ` · ${hover.node.mechanic}`}</small>
-      {(hover.node.effects.find(effect => effect.effect === plan.effects.get(hover.node.id))?.stats ?? hover.node.stats).map((stat, i) => <p key={i}>{stat}</p>)}
-      {hover.node.effects.length > 0 && mode === 'optimize' && plan.allocated.has(hover.node.id) && <p>Alt-click to choose an effect.</p>}
-      {!!hover.node.reminder.length && <details open><summary>Details</summary>{hover.node.reminder.map((stat, i) => <p key={i}>{stat}</p>)}</details>}
-      {hover.node.kind === 'banner' && <footer>{clusterHighlights.has(hover.node.mechanic) ? 'Click to clear cluster highlights' : 'Click to highlight matching clusters'}</footer>}
-      {hover.node.kind !== 'start' && hover.node.kind !== 'banner' && <footer className={removal && preview ? 'atlas-refund' : undefined}>
-        {hover.node.effects.length > 0 && mode === 'manual' && plan.allocated.has(hover.node.id) ? 'Click to choose an effect'
-          : plan.locked.has(hover.node.id) ? 'Locked' : plan.excluded.has(hover.node.id) ? 'Excluded' : plan.allocated.has(hover.node.id)
-          ? mode === 'manual' ? removal ? `Refund ${refundCount} ${refundCount === 1 ? 'point' : 'points'}` : 'Supports a locked passive' : 'Allocated'
-          : route ? `+${route.path.length} ${route.path.length === 1 ? 'point' : 'points'}${mode === 'optimize' ? ' from current tree' : ''}` : 'No available route'}
-      </footer>}
-    </div>}
-    {effectPicker && effectNode && <AtlasEffectPicker key={effectNode.id} node={effectNode} point={effectPicker.point}
-      selected={plan.effects.get(effectNode.id)} dismiss={dismissEffects} close={closeEffects}
-      choose={effect => { chooseEffect(effectNode, effect); closeEffects(); }}
-      refund={mode === 'manual' ? () => { onChoose(effectNode, 'primary'); closeEffects(); } : undefined}
-      refundCount={effectRefund ? plan.allocated.size - effectRefund.allocated.size : 0}/>}
+    {loaded && hover && hoverNode && !hideHover && pinned?.node.id !== hoverNode.id &&
+      <AtlasNodePopup kind="hover" point={hover} {...popupProps(hoverNode)}/>}
+    {loaded && pinned && <AtlasNodePopup key={`pinned-${pinned.node.id}`} kind="pinned" point={pinned} {...popupProps(pinned.node)}
+      close={() => { setPinned(null); canvas.current?.focus({ preventScroll: true }); }}/>}
+    {loaded && effectNode && effectPicker && <AtlasNodePopup key={`chooser-${effectNode.id}`} kind="chooser" point={effectPicker.point}
+      {...popupProps(effectNode)} close={closeEffects} dismiss={() => setEffectPicker(undefined)}
+      choose={effect => chooseEffect(effectNode, effect)}/>}
     <div className="atlas-viewport-footer">
       <div className="atlas-zoom" aria-label="Tree zoom">
         <button aria-label="Zoom out" title="Zoom out" onClick={() => zoomCenter(.8)}><Minus size={15}/></button>
@@ -299,10 +331,12 @@ export default function AtlasViewport(props: Props) {
       </div>
       <div className="atlas-help">
         {mode === 'optimize' && <ul className="atlas-legend" aria-label="Node states">
-          {(['allocated', 'desired', 'excluded', 'locked'] as const).map(state => <li key={state}><i className={`atlas-dot ${state}`} />{state}</li>)}
+          <li><i className="atlas-dot"/>Allocated</li>
+          <li><i className="atlas-dot desired"/>Selected</li>
+          <li><i className="atlas-dot excluded"/>Blocked</li>
         </ul>}
-        {mode === 'manual' ? 'Click to allocate or refund · Right-click to inspect' : 'Click to mark desired · Right-click to exclude'}
-        <span>Shift-click to lock · Drag to pan · Scroll to zoom</span>
+        {mode === 'manual' ? 'Click to allocate or refund · Right-click to change a chosen effect' : 'Click to select, block, or reset · Right-click to toggle a block'}
+        <span>Drag to pan · Scroll to zoom · Hold Ctrl to hide popups · Alt-click to pin</span>
       </div>
     </div>
   </div>;
