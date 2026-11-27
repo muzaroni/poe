@@ -1,0 +1,13 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import AtlasPlanner from '../../tools/atlas/AtlasPlanner';
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
+---
+<BaseLayout title="Atlas Planner" description="Plan, optimize and share your Path of Exile 1 Atlas passive tree." workspace breadcrumbs={[{ label: 'Tools', href: `${base}tools/` }, { label: 'Atlas Planner' }]}>
+  <AtlasPlanner base={base} client:only="react">
+    <p slot="fallback" class="atlas-loading">Loading the Atlas tree…</p>
+  </AtlasPlanner>
+</BaseLayout>
+<style>
+  .atlas-loading { display: grid; place-items: center; height: calc(100dvh - var(--site-header-height)); color: var(--muted); }
+</style>

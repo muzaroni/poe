@@ -6,8 +6,8 @@ import SocialLinks from '../components/SocialLinks.astro';
 import Analytics from '../components/Analytics.astro';
 import BreadcrumbIcon from '../components/BreadcrumbIcon.astro';
 type Crumb = { label: string; href?: string; colorClass?: string };
-interface Props { title: string; description?: string; breadcrumbs?: Crumb[] }
-const { title, description = 'Visual Path of Exile build guides', breadcrumbs } = Astro.props;
+interface Props { title: string; description?: string; breadcrumbs?: Crumb[]; workspace?: boolean }
+const { title, description = 'Visual Path of Exile build guides', breadcrumbs, workspace = false } = Astro.props;
 const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
 const isHome = Astro.url.pathname.replace(/\/$/, '') === base.replace(/\/$/, '');
 const trail = breadcrumbs ?? (isHome ? [] : [{ label: title }]);
@@ -34,7 +34,7 @@ const trail = breadcrumbs ?? (isHome ? [] : [{ label: title }]);
     </header>
     <slot />
     <GemInfo client:load />
-    <footer class="site-footer"><div class="shell"><div class="mobile-social-links"><SocialLinks /></div>Fan made Path of Exile guides. Not affiliated with Grinding Gear Games.</div></footer>
+    {!workspace && <footer class="site-footer"><div class="shell"><div class="mobile-social-links"><SocialLinks /></div>Fan made Path of Exile guides. Not affiliated with Grinding Gear Games.</div></footer>}
   </body>
 </html>
 
