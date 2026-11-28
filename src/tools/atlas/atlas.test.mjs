@@ -161,6 +161,29 @@ describe('Atlas routing with the official tree', () => {
 });
 
 describe('Atlas share codes', () => {
+  it('shortens dense share links and preserves sparse settings and effects', () => {
+    const effectNode = tree.nodes.get(712);
+    const routes = routesFrom(tree, new Set(), new Set());
+    const ids = new Set([...routes.path(effectNode.id).path, ...routes.distance.keys()]);
+    ids.delete(tree.start);
+    const allocated = new Set([...ids].slice(0, 146));
+    const plan = {
+      ...emptyPlan(148), allocated, desired: new Set([target]),
+      excluded: new Set([[...ids].at(-1)]),
+      effects: new Map([[effectNode.id, effectNode.effects[0].effect]]),
+    };
+    const snapshot = { version: tree.version, variant: tree.variant, plan };
+    const url = shareUrl(baseUrl, snapshot, tree);
+    const location = readLocation(new URL(url));
+    expect(location.code.length).toBeLessThan(encode(plan).length / 2);
+    expect(validatePlan(tree, decode(location.code, tree))).toEqual(plan);
+    expect(() => decode(location.code.slice(0, -5), tree)).toThrow();
+    expect(parseImport(url, snapshot, tree.budget).compact).toEqual(location);
+    expect(parseImport(location.code, snapshot, tree.budget).compact).toEqual(location);
+    const sparse = { ...emptyPlan(tree.budget), allocated: new Set([first]) };
+    expect(decode(encode(sparse, tree), tree)).toEqual(sparse);
+  });
+
   it('restores allocated IDs, constraints, budget, variant and effects exactly', () => {
     const effectNode = tree.nodes.get(712);
     const plan = {

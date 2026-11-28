@@ -15,3 +15,5 @@ The 3.30.0c snapshot uses [Grinding Gear Games’ patch export](https://github.c
 Atlas data and art are by Grinding Gear Games. The [Path of Pathing source](https://github.com/Lilylicious/PathOfPathing/tree/d9f7b2ae365a213bb74e20ed1c429b6074488bf0) informed orbit positions, sprite and background rendering, shortest-path routing, target optimization, binary link encoding and the update workflow. Its MIT notice is included in `public/data/atlas/LICENSE-path-of-pathing.txt`.
 
 Muzaroni links hold the exact allocated IDs and planner constraints. Version 6 official links carry allocations only, while Path of Pathing target links carry desired and excluded IDs and trigger routing on import. PoE Planner links carrying the official version 6 format are accepted. Optimization tries a bounded number of routing orders and retains the smallest result found. The point budget tracks overspending for comparison.
+
+Compact Muzaroni links can use a bitmap indexed by sorted selectable node IDs. Preserve that ID list for published tree versions so existing links continue to decode correctly.

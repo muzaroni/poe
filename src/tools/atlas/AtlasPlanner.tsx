@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Clipboard, Download, PanelRightClose, PanelRightOpen, Redo2, RotateCcw, Share2, Undo2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Clipboard, Download, ImageUp, PanelRightClose, PanelRightOpen, Redo2, RotateCcw, Share2, Undo2, X } from 'lucide-react';
 import AtlasViewport, { type EffectPickerAnchor } from './AtlasViewport';
 import AtlasSidebar, { type Tab } from './AtlasSidebar';
+import AtlasScreenshotImport from './AtlasScreenshotImport';
 import { isVariant, latest, loadTree, selectable, variantLabels, versions, type AtlasNode, type Tree, type Variant } from './data';
 import { cycleOptimizerNode, deallocate, emptyPlan, optimize, routesFrom, validatePlan, type Plan } from './planning';
 import {
@@ -12,7 +13,7 @@ import './atlas.css';
 
 type History = { past: Plan[]; current: Plan; future: Plan[] };
 type Workspace = { tree: Tree; history: History };
-type Modal = 'share' | 'import' | 'reset' | { action: 'rename' | 'delete'; item: SavedTree };
+type Modal = 'share' | 'import' | 'screenshot' | 'reset' | { action: 'rename' | 'delete'; item: SavedTree };
 const historyOf = (current: Plan): History => ({ past: [], current, future: [] });
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Could not open this Atlas tree.';
 
@@ -61,13 +62,13 @@ export default function AtlasPlanner({ base }: { base: string }) {
     writeLocal('preferences', next);
   }
 
-  function record(currentTree: Tree, next: Plan) {
+  const record = useCallback((currentTree: Tree, next: Plan) => {
     const snapshot = { version: currentTree.version, variant: currentTree.variant, plan: next };
     const url = new URL(window.location.href);
-    const nextUrl = shareUrl(url, snapshot);
+    const nextUrl = shareUrl(url, snapshot, currentTree);
     if (url.href !== nextUrl) window.history.replaceState(window.history.state, '', nextUrl);
     writeLocal('session', { version: snapshot.version, variant: snapshot.variant, code: encode(next) });
-  }
+  }, []);
 
   function startRequest() {
     setEffectPicker(undefined);
@@ -100,7 +101,7 @@ export default function AtlasPlanner({ base }: { base: string }) {
       const loaded = await loadTree(base, choice?.version ?? latest, choice?.variant ?? 'league', pending.signal);
       let nextPlan = emptyPlan(loaded.budget);
       if (choice?.code) {
-        try { nextPlan = validatePlan(loaded, decode(choice.code)); }
+        try { nextPlan = validatePlan(loaded, decode(choice.code, loaded)); }
         catch (error) { notice = errorText(error); }
       }
       if (pending.signal.aborted) return;
@@ -135,7 +136,7 @@ export default function AtlasPlanner({ base }: { base: string }) {
     record(currentTree, next);
   }
 
-  function travel(direction: 'undo' | 'redo') {
+  const travel = useCallback((direction: 'undo' | 'redo') => {
     if (!workspace || busy) return;
     const { past, current, future } = workspace.history;
     const previous = direction === 'undo' ? past.at(-1) : future[0];
@@ -147,13 +148,31 @@ export default function AtlasPlanner({ base }: { base: string }) {
     setWorkspace({ ...workspace, history });
     record(workspace.tree, previous);
     setMessage('');
-  }
+  }, [workspace, busy, record]);
 
-  async function openSnapshot(version: string, variant: Variant, nextPlan?: Plan, targets = false, root?: number) {
+  const canUndo = !busy && !modal && !!workspace?.history.past.length;
+  useEffect(() => {
+    if (!canUndo) return;
+
+    function undoShortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey)
+        || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+      if (event.composedPath().some(target => target instanceof HTMLElement
+        && (target.isContentEditable || target.matches('input, textarea, select, [role="textbox"]')))) return;
+
+      event.preventDefault();
+      travel('undo');
+    }
+
+    window.addEventListener('keydown', undoShortcut);
+    return () => window.removeEventListener('keydown', undoShortcut);
+  }, [canUndo, travel]);
+
+  async function openSnapshot(version: string, variant: Variant, nextPlan?: Plan | string, targets = false, root?: number) {
     const pending = startRequest();
     try {
       const loaded = tree?.version === version && tree.variant === variant ? tree : await loadTree(base, version, variant, pending.signal);
-      let next = nextPlan ?? emptyPlan(loaded.budget);
+      let next = typeof nextPlan === 'string' ? decode(nextPlan, loaded) : nextPlan ?? emptyPlan(loaded.budget);
       if (targets) {
         if (root !== loaded.start) throw new Error('This Path of Pathing link uses a different Atlas starting point.');
         validatePlan(loaded, next);
@@ -254,7 +273,7 @@ export default function AtlasPlanner({ base }: { base: string }) {
   }
   function close() { if (!busy) setModal(undefined); }
 
-  const link = tree && plan && modal === 'share' ? shareUrl(new URL(window.location.href), { version: tree.version, variant: tree.variant, plan }) : '';
+  const link = tree && plan && modal === 'share' ? shareUrl(new URL(window.location.href), { version: tree.version, variant: tree.variant, plan }, tree) : '';
   async function copy(value: string) {
     try { await navigator.clipboard.writeText(value); setCopied(true); }
     catch { shareField.current?.focus(); shareField.current?.select(); setDialogError('Copy the selected address with Ctrl+C or Command+C.'); }
@@ -263,8 +282,14 @@ export default function AtlasPlanner({ base }: { base: string }) {
     if (!tree || !plan) return;
     setDialogError('');
     try {
-      const { snapshot, targets, root } = parseImport(draft, { version: tree.version, variant: tree.variant, plan }, tree.budget);
-      await openSnapshot(snapshot.version, snapshot.variant, snapshot.plan, targets, root);
+      const imported = parseImport(draft, { version: tree.version, variant: tree.variant, plan }, tree.budget);
+      if ('compact' in imported) {
+        const { version, variant, code } = imported.compact;
+        await openSnapshot(version, variant, code);
+      } else {
+        const { snapshot, targets, root } = imported;
+        await openSnapshot(snapshot.version, snapshot.variant, snapshot.plan, targets, root);
+      }
     } catch (error) { setDialogError(errorText(error)); }
   }
 
@@ -299,11 +324,12 @@ export default function AtlasPlanner({ base }: { base: string }) {
           <span className={plan.budget < plan.allocated.size ? 'atlas-over' : ''}><strong>{plan.budget - plan.allocated.size}</strong><small>Remaining</small></span>
         </div>
         <div className="atlas-toolbar-actions">
-          <button aria-label="Undo" title="Undo" disabled={busy || !workspace.history.past.length} onClick={() => travel('undo')}><Undo2 size={16}/></button>
+          <button aria-label="Undo" aria-keyshortcuts="Control+Z Meta+Z" title="Undo (Ctrl+Z / ⌘Z)" disabled={busy || !workspace.history.past.length} onClick={() => travel('undo')}><Undo2 size={16}/></button>
           <button aria-label="Redo" title="Redo" disabled={busy || !workspace.history.future.length} onClick={() => travel('redo')}><Redo2 size={16}/></button>
           <button disabled={busy || (!plan.allocated.size && !plan.desired.size && !plan.excluded.size)} onClick={() => showModal('reset')}><RotateCcw size={15}/>Reset</button>
           <span className="atlas-toolbar-divider" />
           <button onClick={() => showModal('import')} disabled={busy}><Download size={15}/>Import</button>
+          <button className="atlas-screenshot-button" onClick={() => showModal('screenshot')} disabled={busy}><ImageUp size={15}/>Upload Screenshot</button>
           <button className="atlas-primary" onClick={() => showModal('share')} disabled={busy}><Share2 size={15}/>Share</button>
           <button aria-label={prefs.collapsed ? 'Show sidebar' : 'Hide sidebar'} title={prefs.collapsed ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!prefs.collapsed} onClick={() => setPrefs({ collapsed: !prefs.collapsed })}>
             {prefs.collapsed ? <PanelRightOpen size={17}/> : <PanelRightClose size={17}/>}
@@ -320,7 +346,7 @@ export default function AtlasPlanner({ base }: { base: string }) {
           {!busy && <button aria-label="Dismiss message" onClick={() => setMessage('')}><X size={14}/></button>}
         </div>}
       </div>
-      {modal && <Dialog title={modal === 'share' ? 'Share Atlas tree' : modal === 'import' ? 'Import Atlas tree' : modal === 'reset' ? 'Reset Atlas tree'
+      {modal && <Dialog title={modal === 'share' ? 'Share Atlas tree' : modal === 'import' ? 'Import Atlas tree' : modal === 'screenshot' ? 'Import Atlas screenshot' : modal === 'reset' ? 'Reset Atlas tree'
         : modal.action === 'rename' ? 'Rename saved tree' : 'Delete saved tree'} close={close}>
         {modal === 'share' && <>
           <label htmlFor="atlas-share-link">Tree link</label><input id="atlas-share-link" ref={shareField} readOnly value={link} onFocus={event => event.target.select()}/>
@@ -334,6 +360,13 @@ export default function AtlasPlanner({ base }: { base: string }) {
           <input id="atlas-import-link" required value={draft} onChange={event => setDraft(event.target.value)} placeholder="https://…" autoFocus />
           <div className="atlas-dialog-actions"><button type="submit" className="atlas-primary" disabled={busy}>Import tree</button></div>
         </form>}
+        {modal === 'screenshot' && <AtlasScreenshotImport key={`${tree.version}:${tree.variant}`} tree={tree}
+          onImport={next => {
+            commit(validatePlan(tree, next));
+            setPrefs({ mode: 'manual' });
+            setMessage('Imported screenshot allocations. Review the tree before saving.');
+            close();
+          }}/>}
         {modal === 'reset' && <><p>Clear allocations, selections, and blocks from the current tree. You can undo this.</p>
           <div className="atlas-dialog-actions"><button onClick={close}>Cancel</button><button className="atlas-primary" onClick={() => { commit(emptyPlan(plan.budget)); setMessage(''); close(); }}>Reset tree</button></div>
         </>}

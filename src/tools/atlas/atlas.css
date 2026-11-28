@@ -284,3 +284,36 @@
   .atlas-selectors { flex-wrap: wrap; }
   .atlas-app .atlas-filters select { max-width: min(60%, calc(140px * var(--atlas-text-scale, 1))); }
 }
+
+.atlas-screenshot-steps { list-style: disc; margin: 0 0 14px; padding-inline-start: 22px; }
+.atlas-screenshot-steps li + li { margin-top: 6px; }
+.atlas-app .atlas-screenshot-button {
+  background: #391c22;
+  border-color: #593039;
+  color: #e6cbce;
+  font-weight: 750;
+}
+.atlas-app .atlas-screenshot-button:hover:not(:disabled) { background: #49232a; border-color: #73404a; color: #f1dadd; }
+.atlas-screenshot-file { color: var(--bright); }
+.atlas-screenshot-file::file-selector-button {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: #181307;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 750;
+  margin-inline-end: 10px;
+  min-height: 40px;
+  padding: 6px 16px;
+}
+.atlas-screenshot-file:hover:not(:disabled)::file-selector-button { background: var(--accent-light); }
+.atlas-screenshot-file:disabled::file-selector-button { opacity: 0.55; cursor: default; }
+.atlas-screenshot-example { margin: 14px 0 0; }
+.atlas-screenshot-example figcaption { margin-bottom: 6px; }
+.atlas-screenshot-example img { display: block; width: auto; max-width: 100%; height: auto; max-height: 48vh; object-fit: contain; }
+.atlas-screenshot-review { margin-block: 12px; }
+.atlas-screenshot-review input[type="number"] { width: 7em; margin-bottom: 8px; }
+.atlas-screenshot-review fieldset { border: 1px solid var(--atlas-border); margin: 8px 0; max-height: 12rem; overflow: auto; }
+.atlas-screenshot-review input[type="checkbox"] { width: auto; margin-inline-end: 6px; }
+.atlas-screenshot-review small { display: block; margin-inline-start: 20px; }

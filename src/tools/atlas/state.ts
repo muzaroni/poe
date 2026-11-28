@@ -1,4 +1,4 @@
-import { isVariant, latest, versions, type Variant } from './data';
+import { isVariant, latest, selectable, versions, type Tree, type Variant } from './data';
 import { emptyPlan, type Plan } from './planning';
 
 export type Snapshot = { version: string; variant: Variant; plan: Plan };
@@ -28,20 +28,35 @@ function fromCode(code: string) {
 const word = (bytes: number[], value: number) => bytes.push(value >>> 8, value & 255);
 const sorted = (ids: Set<number>) => [...ids].sort((a, b) => a - b);
 
-export function encode(plan: Plan) {
+const bitmapMarker = 0xffff;
+// Published tree snapshots provide the fixed ID order used by compact links.
+const nodeOrder = (tree: Tree) => [...tree.nodes.keys()].filter(id => selectable(tree, id)).sort((a, b) => a - b);
+
+export function encode(plan: Plan, tree?: Tree) {
   const bytes: number[] = [];
+  const order = tree && nodeOrder(tree);
+  const bitmapSize = order ? Math.ceil(order.length / 8) : 0;
   word(bytes, plan.budget);
   for (const ids of [plan.allocated, plan.desired, plan.excluded]) {
-    word(bytes, ids.size);
-    for (const id of sorted(ids)) word(bytes, id);
+    if (tree && order && bitmapSize < ids.size * 2 && [...ids].every(id => selectable(tree, id))) {
+      word(bytes, bitmapMarker);
+      const bitmap = new Uint8Array(bitmapSize);
+      order.forEach((id, index) => {
+        if (ids.has(id)) bitmap[index >>> 3] |= 1 << (index & 7);
+      });
+      bytes.push(...bitmap);
+    } else {
+      word(bytes, ids.size);
+      for (const id of sorted(ids)) word(bytes, id);
+    }
   }
-  word(bytes, 0); // Reserved legacy lock count.
+  if (!tree) word(bytes, 0); // Reserved legacy lock count.
   word(bytes, plan.effects.size);
   for (const [id, effect] of [...plan.effects].sort(([a], [b]) => a - b)) {
     word(bytes, id);
     word(bytes, effect);
   }
-  return `m1.${toCode(bytes)}`;
+  return `${tree ? 'm2' : 'm1'}.${toCode(bytes)}`;
 }
 
 function reader(bytes: Uint8Array) {
@@ -61,15 +76,31 @@ function reader(bytes: Uint8Array) {
   return { byte, short, ids, end };
 }
 
-export function decode(code: string): Plan {
-  if (!code.startsWith('m1.')) throw new Error('Unsupported Muzaroni link format.');
+export function decode(code: string, tree?: Tree): Plan {
+  const compact = code.startsWith('m2.');
+  if (!compact && !code.startsWith('m1.')) throw new Error('Unsupported Muzaroni link format.');
+  if (compact && !tree) throw new Error('A compact Atlas link needs its tree version.');
   const r = reader(fromCode(code.slice(3)));
   const plan = emptyPlan(r.short());
   if (plan.budget < 1 || plan.budget > 1000) throw new Error('Invalid point budget.');
+  const order = compact && tree ? nodeOrder(tree) : undefined;
   for (const ids of [plan.allocated, plan.desired, plan.excluded]) {
-    for (const id of r.ids(r.short())) ids.add(id);
+    const count = r.short();
+    if (order && count === bitmapMarker) {
+      for (let start = 0; start < order.length; start += 8) {
+        const bits = r.byte();
+        for (let bit = 0; bit < 8; bit++) {
+          if (!(bits & (1 << bit))) continue;
+          const id = order[start + bit];
+          if (id === undefined) throw new Error('Invalid Atlas node bitmap.');
+          ids.add(id);
+        }
+      }
+    } else {
+      for (const id of r.ids(count)) ids.add(id);
+    }
   }
-  r.ids(r.short()); // Read the legacy locks so older links and saves still load.
+  if (!compact) r.ids(r.short()); // Read the legacy locks so older links and saves still load.
   const effects = r.short();
   for (let i = 0; i < effects; i++) plan.effects.set(r.short(), r.short());
   r.end();
@@ -83,12 +114,12 @@ export function readLocation(url: URL) {
   return { version, variant, code: url.hash.slice(1) };
 }
 
-export function shareUrl(url: URL, snapshot: Snapshot) {
+export function shareUrl(url: URL, snapshot: Snapshot, tree?: Tree) {
   const result = new URL(url);
   result.searchParams.set('v', snapshot.version);
   if (snapshot.variant === 'league') result.searchParams.delete('variant');
   else result.searchParams.set('variant', snapshot.variant);
-  result.hash = encode(snapshot.plan);
+  result.hash = encode(snapshot.plan, tree);
   return result.toString();
 }
 
@@ -134,10 +165,18 @@ export function officialUrl(plan: Plan) {
   return `https://www.pathofexile.com/fullscreen-atlas-skill-tree/${toCode(bytes)}`;
 }
 
-export function parseImport(input: string, current: Snapshot, defaultBudget: number) {
+type ImportedTree = { compact: ReturnType<typeof readLocation> }
+  | { snapshot: Snapshot; targets: boolean; root: number | undefined };
+
+export function parseImport(input: string, current: Snapshot, defaultBudget: number): ImportedTree {
   const value = input.trim();
   const own = (version: string, variant: Variant, code: string) => ({ snapshot: { version, variant, plan: decode(code) }, targets: false, root: undefined });
-  if (/^#?m1\./.test(value)) return own(current.version, current.variant, value.replace(/^#/, ''));
+  if (/^#?m[12]\./.test(value)) {
+    const code = value.replace(/^#/, '');
+    return code.startsWith('m2.')
+      ? { compact: { version: current.version, variant: current.variant, code } }
+      : own(current.version, current.variant, code);
+  }
   if (/^[\w-]+={0,2}$/.test(value)) {
     const external = externalV6(value, false, defaultBudget);
     return { ...external, snapshot: { version: current.version, variant: current.variant, plan: external.plan } };
@@ -145,8 +184,9 @@ export function parseImport(input: string, current: Snapshot, defaultBudget: num
   let url: URL;
   try { url = new URL(value); }
   catch { throw new Error('Paste a Muzaroni, official Atlas, Path of Pathing or compatible PoE Planner link.'); }
-  if (/\/atlas\/?$/.test(url.pathname) && url.hash.startsWith('#m1.')) {
+  if (/\/atlas\/?$/.test(url.pathname) && /^#m[12]\./.test(url.hash)) {
     const location = readLocation(url);
+    if (location.code.startsWith('m2.')) return { compact: location };
     return own(location.version, location.variant, location.code);
   }
   const host = url.hostname.replace(/^www\./, '');
