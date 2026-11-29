@@ -16,4 +16,4 @@ Atlas data and art are by Grinding Gear Games. The [Path of Pathing source](http
 
 Muzaroni links hold the exact allocated IDs and planner constraints. Version 6 official links carry allocations only, while Path of Pathing target links carry desired and excluded IDs and trigger routing on import. PoE Planner links carrying the official version 6 format are accepted. Optimization tries a bounded number of routing orders and retains the smallest result found. The point budget tracks overspending for comparison.
 
-Compact Muzaroni links can use a bitmap indexed by sorted selectable node IDs. Preserve that ID list for published tree versions so existing links continue to decode correctly.
+Compact Muzaroni links can use a bitmap indexed by sorted selectable node IDs or a breadth-first traversal of allocations from the tree root. Preserve the selectable IDs, root, and adjacency of published tree snapshots so existing links continue to decode correctly.

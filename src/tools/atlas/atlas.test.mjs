@@ -161,6 +161,20 @@ describe('Atlas routing with the official tree', () => {
 });
 
 describe('Atlas share codes', () => {
+  it('re-encodes a published 150-point link in 96 URL characters', () => {
+    const oldCode = 'm2.AJb__yAkAAgE6BGUAgBgAAQ2RAAACDAIAQxFAADEsAGAQMEgCBAACAAoAAAAARBAIAEQACAIAAAIwQJBCEYAoWxAgICKIRAACIAgEmAAOJAAEggkAQBAAAMEARQFIACACAggAQAAQUAAgEDgAkhoEAKAQRACAEQCAAGGAEIAAAAAAAA';
+    const updated = JSON.parse(readFileSync(new URL('../../../public/data/atlas/3.30.0c/league.json', import.meta.url), 'utf8'));
+    const current = prepareTree(updated, '3.30.0c', 'league');
+    const plan = validatePlan(current, decode(oldCode, current));
+    const url = shareUrl(baseUrl, { version: current.version, variant: current.variant, plan }, current);
+    expect(url).toContain('?v=3.30.0c#m3.');
+    expect(url.length).toBe(96);
+    const { code } = readLocation(new URL(url));
+    expect(decode(code, current)).toEqual(plan);
+    expect(() => decode(code.slice(0, -1), current)).toThrow();
+    expect(() => decode(code + 'A', current)).toThrow();
+  });
+
   it('shortens dense share links and preserves sparse settings and effects', () => {
     const effectNode = tree.nodes.get(712);
     const routes = routesFrom(tree, new Set(), new Set());
@@ -175,6 +189,7 @@ describe('Atlas share codes', () => {
     const snapshot = { version: tree.version, variant: tree.variant, plan };
     const url = shareUrl(baseUrl, snapshot, tree);
     const location = readLocation(new URL(url));
+    expect(location.code).toMatch(/^m3\./);
     expect(location.code.length).toBeLessThan(encode(plan).length / 2);
     expect(validatePlan(tree, decode(location.code, tree))).toEqual(plan);
     expect(() => decode(location.code.slice(0, -5), tree)).toThrow();

@@ -31,8 +31,9 @@ const sorted = (ids: Set<number>) => [...ids].sort((a, b) => a - b);
 const bitmapMarker = 0xffff;
 // Published tree snapshots provide the fixed ID order used by compact links.
 const nodeOrder = (tree: Tree) => [...tree.nodes.keys()].filter(id => selectable(tree, id)).sort((a, b) => a - b);
+const graphAlphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
-export function encode(plan: Plan, tree?: Tree) {
+function encodeSets(plan: Plan, tree?: Tree) {
   const bytes: number[] = [];
   const order = tree && nodeOrder(tree);
   const bitmapSize = order ? Math.ceil(order.length / 8) : 0;
@@ -59,6 +60,64 @@ export function encode(plan: Plan, tree?: Tree) {
   return `${tree ? 'm2' : 'm1'}.${toCode(bytes)}`;
 }
 
+function walkAllocations(tree: Tree, isAllocated: (id: number) => boolean) {
+  const seen = new Set([tree.start]);
+  const queue = [tree.start];
+  for (const id of queue) {
+    const neighbors = [...(tree.neighbors.get(id) ?? [])].sort((a, b) => a - b);
+    for (const neighbor of neighbors) {
+      if (seen.has(neighbor) || !selectable(tree, neighbor)) continue;
+      seen.add(neighbor);
+      if (isAllocated(neighbor)) queue.push(neighbor);
+    }
+  }
+  return new Set(queue.slice(1));
+}
+
+export function encode(plan: Plan, tree?: Tree) {
+  const sets = encodeSets(plan, tree);
+  if (!tree) return sets;
+
+  let bits = 0;
+  let digit = 0;
+  let graph = 'm3.';
+  const visited = walkAllocations(tree, id => {
+    const allocated = plan.allocated.has(id);
+    if (allocated) digit |= 1 << (bits % 6);
+    if (++bits % 6 === 0) {
+      graph += graphAlphabet[digit];
+      digit = 0;
+    }
+    return allocated;
+  });
+  if (!bits || visited.size !== plan.allocated.size) return sets;
+  if (bits % 6) graph += graphAlphabet[digit];
+  if (plan.budget !== tree.budget || plan.desired.size || plan.excluded.size || plan.effects.size) {
+    graph += `.${encodeSets({ ...plan, allocated: new Set() }, tree).slice(3)}`;
+  }
+  return graph.length < sets.length ? graph : sets;
+}
+
+function decodeGraph(code: string, tree: Tree): Plan {
+  if (code.length > 16000 || !/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?$/.test(code.slice(3))) {
+    throw new Error('Invalid Atlas graph encoding.');
+  }
+  const [graph, extras] = code.slice(3).split('.');
+  let bits = 0;
+  const allocated = walkAllocations(tree, () => {
+    if (bits >= graph.length * 6) throw new Error('Incomplete Atlas link.');
+    const digit = graphAlphabet.indexOf(graph[Math.floor(bits / 6)]);
+    return !!(digit & (1 << (bits++ % 6)));
+  });
+  const remainder = bits % 6;
+  if (Math.ceil(bits / 6) !== graph.length || (remainder && graphAlphabet.indexOf(graph.at(-1)!) >>> remainder)) {
+    throw new Error('Unexpected data in Atlas link.');
+  }
+  const plan = extras ? decode(`m2.${extras}`, tree) : emptyPlan(tree.budget);
+  if (plan.allocated.size) throw new Error('Unexpected allocations in Atlas link settings.');
+  return { ...plan, allocated };
+}
+
 function reader(bytes: Uint8Array) {
   let offset = 0;
   const byte = () => {
@@ -77,6 +136,10 @@ function reader(bytes: Uint8Array) {
 }
 
 export function decode(code: string, tree?: Tree): Plan {
+  if (code.startsWith('m3.')) {
+    if (!tree) throw new Error('A compact Atlas link needs its tree version.');
+    return decodeGraph(code, tree);
+  }
   const compact = code.startsWith('m2.');
   if (!compact && !code.startsWith('m1.')) throw new Error('Unsupported Muzaroni link format.');
   if (compact && !tree) throw new Error('A compact Atlas link needs its tree version.');
@@ -171,9 +234,9 @@ type ImportedTree = { compact: ReturnType<typeof readLocation> }
 export function parseImport(input: string, current: Snapshot, defaultBudget: number): ImportedTree {
   const value = input.trim();
   const own = (version: string, variant: Variant, code: string) => ({ snapshot: { version, variant, plan: decode(code) }, targets: false, root: undefined });
-  if (/^#?m[12]\./.test(value)) {
+  if (/^#?m[123]\./.test(value)) {
     const code = value.replace(/^#/, '');
-    return code.startsWith('m2.')
+    return !code.startsWith('m1.')
       ? { compact: { version: current.version, variant: current.variant, code } }
       : own(current.version, current.variant, code);
   }
@@ -184,9 +247,9 @@ export function parseImport(input: string, current: Snapshot, defaultBudget: num
   let url: URL;
   try { url = new URL(value); }
   catch { throw new Error('Paste a Muzaroni, official Atlas, Path of Pathing or compatible PoE Planner link.'); }
-  if (/\/atlas\/?$/.test(url.pathname) && /^#m[12]\./.test(url.hash)) {
+  if (/\/atlas\/?$/.test(url.pathname) && /^#m[123]\./.test(url.hash)) {
     const location = readLocation(url);
-    if (location.code.startsWith('m2.')) return { compact: location };
+    if (!location.code.startsWith('m1.')) return { compact: location };
     return own(location.version, location.variant, location.code);
   }
   const host = url.hostname.replace(/^www\./, '');
