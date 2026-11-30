@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import screenshotExample from '../../assets/atlas/screenshot-example.png?url';
 import type { Tree } from './data';
 import { connected, type Plan } from './planning';
@@ -11,14 +11,16 @@ export default function AtlasScreenshotImport({ tree, onImport }: { tree: Tree; 
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [remaining, setRemaining] = useState('');
   const [working, setWorking] = useState(false);
+  const matching = useRef(false);
   const [error, setError] = useState('');
   const allocated = result && connected(tree, new Set([...result.plan.allocated, ...checked]));
   const remainingPoints = remaining === '' ? undefined : Number(remaining);
   const validCount = remainingPoints !== undefined && Number.isInteger(remainingPoints) && remainingPoints >= 0 && remainingPoints <= tree.budget;
   const effectCount = allocated && [...allocated].filter(id => tree.nodes.get(id)?.effects.length).length;
 
-  async function choose(file?: File) {
-    if (!file) return;
+  const choose = useCallback(async (file?: File) => {
+    if (!file || matching.current) return;
+    matching.current = true;
     setWorking(true);
     setError('');
     setResult(undefined);
@@ -26,8 +28,23 @@ export default function AtlasScreenshotImport({ tree, onImport }: { tree: Tree; 
     setRemaining('');
     try { setResult(await readAtlasScreenshot(file, tree)); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not import this screenshot.'); }
-    finally { setWorking(false); }
-  }
+    finally {
+      matching.current = false;
+      setWorking(false);
+    }
+  }, [tree]);
+
+  useEffect(() => {
+    function paste(event: ClipboardEvent) {
+      const file = Array.from(event.clipboardData?.files ?? []).find(file => file.type.startsWith('image/'));
+      if (!file) return;
+      event.preventDefault();
+      void choose(file);
+    }
+
+    window.addEventListener('paste', paste);
+    return () => window.removeEventListener('paste', paste);
+  }, [choose]);
 
   return <div className="atlas-screenshot">
     <ul className="atlas-screenshot-steps">
@@ -35,6 +52,7 @@ export default function AtlasScreenshotImport({ tree, onImport }: { tree: Tree; 
       <li>Type <kbd aria-label="backslash">{'\\'}</kbd> in the Atlas search bar. This darkens the tree so the blue paths stand out.</li>
       <li>Zoom all the way out and capture the entire tree in one screenshot.</li>
     </ul>
+    <p>Paste a screenshot with <kbd>Ctrl+V</kbd> (<kbd>⌘V</kbd> on Mac) or choose an image file.</p>
     <input className="atlas-screenshot-file" aria-label="Choose Atlas screenshot" type="file" accept="image/png,image/jpeg,image/webp" disabled={working}
       onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void choose(file); }}/>
     {working && <p role="status">Matching Atlas paths…</p>}
