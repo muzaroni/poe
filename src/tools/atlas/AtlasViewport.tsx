@@ -42,6 +42,7 @@ export default function AtlasViewport(props: Props) {
   const [hover, setHover] = useState<NodeAnchor | null>(null);
   const [pinned, setPinned] = useState<NodeAnchor | null>(null);
   const [hideHover, setHideHover] = useState(false);
+  const [altHeld, setAltHeld] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [loaded, setLoaded] = useState(false);
@@ -154,17 +155,21 @@ export default function AtlasViewport(props: Props) {
   }, [tree, artAttempt, onMasteryColors]);
 
   useEffect(() => {
-    function trackControl(event: KeyboardEvent) {
+    function trackModifiers(event: KeyboardEvent) {
       if (event.key === 'Control') setHideHover(event.ctrlKey);
+      setAltHeld(event.altKey);
     }
-    function clearControl() { setHideHover(false); }
-    window.addEventListener('keydown', trackControl);
-    window.addEventListener('keyup', trackControl);
-    window.addEventListener('blur', clearControl);
+    function clearModifiers() {
+      setHideHover(false);
+      setAltHeld(false);
+    }
+    window.addEventListener('keydown', trackModifiers);
+    window.addEventListener('keyup', trackModifiers);
+    window.addEventListener('blur', clearModifiers);
     return () => {
-      window.removeEventListener('keydown', trackControl);
-      window.removeEventListener('keyup', trackControl);
-      window.removeEventListener('blur', clearControl);
+      window.removeEventListener('keydown', trackModifiers);
+      window.removeEventListener('keyup', trackModifiers);
+      window.removeEventListener('blur', clearModifiers);
     };
   }, []);
 
@@ -210,6 +215,7 @@ export default function AtlasViewport(props: Props) {
     motion.current.enabled = animateArtwork;
     visual.current = {
       plan, matches, clusterHighlights, artwork, darkMode, hovered: effectNode?.id ?? hoverNode?.id, optimizing: mode === 'optimize',
+      pinTarget: altHeld ? hoverNode?.id : undefined,
       preview: preview && route ? [route.anchor, ...route.path] : [],
       refund: new Set(preview && removal ? [...plan.allocated].filter(id => !removal.allocated.has(id)) : []),
     };
@@ -256,6 +262,7 @@ export default function AtlasViewport(props: Props) {
       }}
       onPointerMove={event => {
         setHideHover(event.ctrlKey);
+        setAltHeld(event.altKey);
         const { x, y } = point(event);
         const gesture = drag.current;
         if (gesture && gesture.pointer === event.pointerId) {
@@ -316,7 +323,7 @@ export default function AtlasViewport(props: Props) {
     </div>
     {!loaded && <div className="atlas-stage-message">{failure ? <>Could not load the Atlas artwork. <button onClick={() => setArtAttempt(i => i + 1)}>Retry</button></> : 'Loading Atlas artwork…'}</div>}
     {loaded && hover && hoverNode && !hideHover && pinned?.node.id !== hoverNode.id &&
-      <AtlasNodePopup kind="hover" point={hover} {...popupProps(hoverNode)}/>}
+      <AtlasNodePopup kind="hover" point={hover} pinReady={altHeld} {...popupProps(hoverNode)}/>}
     {loaded && pinned && <AtlasNodePopup key={`pinned-${pinned.node.id}`} kind="pinned" point={pinned} {...popupProps(pinned.node)}
       close={() => { setPinned(null); canvas.current?.focus({ preventScroll: true }); }}/>}
     {loaded && effectNode && effectPicker && <AtlasNodePopup key={`chooser-${effectNode.id}`} kind="chooser" point={effectPicker.point}

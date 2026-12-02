@@ -11,7 +11,7 @@ A free visual guide editor and static guide site. The public site is built with 
 5. Review the guide preview at `http://127.0.0.1:4321/poe/`.
 6. In GitHub Desktop, commit and push the changes. GitHub Actions builds and publishes to `https://muzaroni.github.io/poe/` once Pages is configured to use **GitHub Actions** in repository Settings → Pages.
 
-The editor's **Save to project** button works only when `npm run dev` is running on your computer. Published readers can view the editor route, but it cannot write to the repository. Reader checklist progress is saved in each reader's browser.
+The visual editor and **Save to project** are available through `npm run dev` on your computer. The GitHub Pages build excludes the editor. Reader checklist progress is saved in each reader's browser.
 
 ## Current content
 

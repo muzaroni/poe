@@ -9,14 +9,21 @@ type Match = Awaited<ReturnType<typeof readAtlasScreenshot>>;
 export default function AtlasScreenshotImport({ tree, onImport }: { tree: Tree; onImport: (plan: Plan) => void }) {
   const [result, setResult] = useState<Match>();
   const [checked, setChecked] = useState<Set<number>>(new Set());
-  const [remaining, setRemaining] = useState('');
+  const [effects, setEffects] = useState<Plan['effects']>(new Map());
   const [working, setWorking] = useState(false);
   const matching = useRef(false);
   const [error, setError] = useState('');
   const allocated = result && connected(tree, new Set([...result.plan.allocated, ...checked]));
-  const remainingPoints = remaining === '' ? undefined : Number(remaining);
-  const validCount = remainingPoints !== undefined && Number.isInteger(remainingPoints) && remainingPoints >= 0 && remainingPoints <= tree.budget;
-  const effectCount = allocated && [...allocated].filter(id => tree.nodes.get(id)?.effects.length).length;
+  const effectNodes = [...(allocated ?? [])].map(id => tree.nodes.get(id)!).filter(node => node.effects.length > 0);
+
+  function chooseEffect(id: number, effect?: number) {
+    setEffects(current => {
+      const next = new Map(current);
+      if (effect === undefined) next.delete(id);
+      else next.set(id, effect);
+      return next;
+    });
+  }
 
   const choose = useCallback(async (file?: File) => {
     if (!file || matching.current) return;
@@ -25,7 +32,7 @@ export default function AtlasScreenshotImport({ tree, onImport }: { tree: Tree; 
     setError('');
     setResult(undefined);
     setChecked(new Set());
-    setRemaining('');
+    setEffects(new Map());
     try { setResult(await readAtlasScreenshot(file, tree)); }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not import this screenshot.'); }
     finally {
@@ -48,20 +55,17 @@ export default function AtlasScreenshotImport({ tree, onImport }: { tree: Tree; 
 
   return <div className="atlas-screenshot">
     <ul className="atlas-screenshot-steps">
-      <li>Open your Atlas tree in-game.</li>
-      <li>Type <kbd aria-label="backslash">{'\\'}</kbd> in the Atlas search bar. This darkens the tree so the blue paths stand out.</li>
-      <li>Zoom all the way out and capture the entire tree in one screenshot.</li>
+      <li>Open your <strong>Atlas tree</strong> in-game.</li>
+      <li>Type <kbd aria-label="backslash">{'\\'}</kbd> in the Atlas search bar. This darkens the tree so the <strong className="atlas-screenshot-paths">blue paths</strong> stand out.</li>
+      <li>Capture the <strong>full tree</strong> for the best match. A crop can work if it includes the <strong>Atlas center</strong> and <strong className="atlas-screenshot-paths">visible allocated paths</strong>.</li>
     </ul>
-    <p>Paste a screenshot with <kbd>Ctrl+V</kbd> (<kbd>⌘V</kbd> on Mac) or choose an image file.</p>
+    <p className="atlas-screenshot-paste">Paste a screenshot with <kbd>Ctrl+V</kbd> (<kbd>⌘V</kbd> on Mac) or choose an image file.</p>
     <input className="atlas-screenshot-file" aria-label="Choose Atlas screenshot" type="file" accept="image/png,image/jpeg,image/webp" disabled={working}
       onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void choose(file); }}/>
     {working && <p role="status">Matching Atlas paths…</p>}
     {error && <p className="atlas-dialog-error" role="alert">{error}</p>}
     {result && allocated && <div className="atlas-screenshot-review">
-      <p role="status"><strong>{allocated.size} connected allocations detected.</strong> Compare this count with the in-game counter before importing.</p>
-      <label htmlFor="atlas-screenshot-points">Points left in screenshot (optional)</label>
-      <input id="atlas-screenshot-points" type="number" min={0} max={tree.budget} value={remaining} onChange={event => setRemaining(event.target.value)}/>
-      {validCount && allocated.size !== tree.budget - remainingPoints && <p role="status">The screenshot count implies {tree.budget - remainingPoints} allocations. Review the suggested nodes or try a clearer screenshot.</p>}
+      <p role="status"><strong>{allocated.size} connected allocations detected.</strong> A cropped screenshot can only recover visible nodes connected to the center.</p>
       {!!result.uncertain.length && <fieldset>
         <legend>Possible additional nodes</legend>
         {result.uncertain.map(id => {
@@ -75,9 +79,29 @@ export default function AtlasScreenshotImport({ tree, onImport }: { tree: Tree; 
         })}
       </fieldset>}
       {[...checked].some(id => !allocated.has(id)) && <p>Some checked nodes have no detected connection and will be skipped.</p>}
-      {!!effectCount && <p>Choose effects for {effectCount} imported {effectCount === 1 ? 'passive' : 'passives'} on the tree after importing.</p>}
+      {effectNodes.length > 0 && <section className="atlas-screenshot-effects" aria-labelledby="atlas-screenshot-effects-heading">
+        <h3 id="atlas-screenshot-effects-heading">Choose passive effects</h3>
+        <p>You can also make these choices on the tree after importing.</p>
+        {effectNodes.map(node => <fieldset key={node.id}>
+          <legend>{node.name}</legend>
+          {node.effects.map(effect => <label key={effect.effect}>
+            <input type="radio" name={`atlas-screenshot-effect-${node.id}`} checked={effects.get(node.id) === effect.effect}
+              onChange={() => chooseEffect(node.id, effect.effect)}/>
+            {effect.stats.join(' ')}
+          </label>)}
+          <label>
+            <input type="radio" name={`atlas-screenshot-effect-${node.id}`} checked={!effects.has(node.id)}
+              onChange={() => chooseEffect(node.id)}/>
+            Choose later
+          </label>
+        </fieldset>)}
+      </section>}
       <p>Import replaces the current plan. You can undo it or save the imported tree from the sidebar.</p>
-      <div className="atlas-dialog-actions"><button className="atlas-primary" onClick={() => onImport({ ...result.plan, allocated })}>Import allocations</button></div>
+      <div className="atlas-dialog-actions"><button className="atlas-primary" onClick={() => onImport({
+        ...result.plan,
+        allocated,
+        effects: new Map([...effects].filter(([id]) => allocated.has(id))),
+      })}>Import allocations</button></div>
     </div>}
     {!result && <figure className="atlas-screenshot-example">
       <figcaption>Example screenshot</figcaption>

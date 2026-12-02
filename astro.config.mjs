@@ -7,7 +7,19 @@ export default defineConfig({
   site: 'https://muzaroni.github.io',
   base: '/poe',
   output: 'static',
-  integrations: [react()],
+  integrations: [
+    react(),
+    {
+      name: 'local-guide-editor',
+      hooks: {
+        'astro:config:setup': ({ command, injectRoute }) => {
+          if (command === 'dev') {
+            injectRoute({ pattern: '/editor', entrypoint: './src/editor/editor.astro' });
+          }
+        },
+      },
+    },
+  ],
   vite: {
     cacheDir: process.argv.includes('dev') ? 'node_modules/.vite-dev' : 'node_modules/.vite-build',
     plugins: [tailwindcss(), {

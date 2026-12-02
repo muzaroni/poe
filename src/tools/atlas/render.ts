@@ -35,6 +35,7 @@ export async function loadArtwork(tree: Tree) {
 type VisualState = {
   plan: Plan; matches: Set<number> | null; preview: number[]; refund: Set<number>;
   clusterHighlights: ReadonlySet<string>; hovered?: number; artwork: boolean; darkMode: boolean; optimizing: boolean;
+  pinTarget?: number;
 };
 
 function blueShadowShade(red: number, blue: number) {
@@ -176,7 +177,7 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>, 
   }
 
   function paintTree(ctx: CanvasRenderingContext2D, width: number, height: number, dpr: number, camera: Camera, state: VisualState, now: number) {
-    const { plan, matches, preview, refund, clusterHighlights, hovered, artwork, darkMode, optimizing } = state;
+    const { plan, matches, preview, refund, clusterHighlights, hovered, pinTarget, artwork, darkMode, optimizing } = state;
     let fading = false;
     for (const mechanic of clusterHighlights) {
       if (!fades.has(mechanic)) fades.set(mechanic, { from: 0, opacity: 0, target: 1, started: now });
@@ -223,7 +224,6 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>, 
     const allocated = (id: number) => id === tree.start || plan.allocated.has(id);
     const activeLines = new Path2D();
     const previewLines = new Path2D();
-    const activeGateways = new Path2D();
     const previewGateways = new Path2D();
     const refundLines = new Path2D();
     const refundGateways = new Path2D();
@@ -235,7 +235,9 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>, 
       const projected = Math.abs((previewIndex.get(a) ?? -2) - (previewIndex.get(b) ?? -2)) === 1;
       if (!active && !projected) continue;
       if (active && (refund.has(a) || refund.has(b))) traceEdge(edge.gateway ? refundGateways : refundLines, edge);
-      else if (edge.gateway) traceEdge(active ? activeGateways : previewGateways, edge);
+      else if (edge.gateway) {
+        if (!active) traceEdge(previewGateways, edge);
+      }
       else traceEdge(active ? activeLines : previewLines, edge);
     }
     const stroke = (path: Path2D, color: string, worldWidth: number, screenWidth: number) => {
@@ -280,9 +282,6 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>, 
     ctx.globalAlpha = 1;
     stroke(activeLines, '#2a4b75', 36, 2.3);
     stroke(activeLines, colors.allocated, 14, 1);
-    ctx.setLineDash([125, 100]);
-    stroke(activeGateways, colors.allocated, 16, 1);
-
     ctx.setLineDash([Math.max(56, 3.5 / camera.scale), Math.max(26, 1.5 / camera.scale)]);
     stroke(previewLines, '#264d32', 38, 2.8);
     stroke(previewLines, previewColor, 19, 1.7);
@@ -321,7 +320,11 @@ export function makeRenderer(tree: Tree, images: Map<string, HTMLImageElement>, 
         sprite('frame', frameKey, node.x, node.y, node.kind === 'notable' && !active ? notableFrames : undefined);
       }
       ctx.globalAlpha = 1;
-      if (marker || attentionRing) {
+      if (node.id === pinTarget) {
+        const ring = new Path2D();
+        ring.arc(node.x, node.y, Math.max(node.size * .58 + 9, 4.5 / camera.scale), 0, Math.PI * 2);
+        stroke(ring, colors.desired, 19, 2);
+      } else if (marker || attentionRing) {
         const radius = node.size * .58 + (matched ? 23 : 9);
         const ring = new Path2D();
         if (optimizing && constraintColor && marker === constraintColor) {

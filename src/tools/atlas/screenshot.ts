@@ -40,29 +40,43 @@ export function matchAtlasScreenshot(tree: Tree, { data, width, height }: ImageD
       + (blue[index + width] * (1 - dx) + blue[index + width + 1] * dx) * dy;
   }
 
-  const maxScale = Math.min(width / (right - left), height / (bottom - top));
-  const landmarks = edges.filter(item => item.length * maxScale > 16);
-  let best = { score: 0, x: width / 2, y: height / 2, scale: maxScale };
+  const spreadBlue = blue.map((value, index) => {
+    const x = index % width;
+    return Math.max(value, x >= 2 ? blue[index - 2] : 0, x + 2 < width ? blue[index + 2] : 0,
+      blue[index - 2 * width] ?? 0, blue[index + 2 * width] ?? 0);
+  });
+
+  const fitScale = Math.min(width / (right - left), height / (bottom - top));
+  const landmarks = edges.filter(item => item.length * fitScale > 16);
+  let best = { score: 0, x: width / 2, y: height / 2, scale: fitScale };
   function search(x: number, y: number, scale: number, spread: number, fine = false) {
     let score = 0;
     for (const { points } of fine ? edges : landmarks) {
+      const middle = points[3];
+      const px = x + middle.x * scale;
+      const py = y + middle.y * scale;
+      if (px < -spread || py < -spread || px >= width + spread || py >= height + spread) continue;
       let sum = 0;
       const step = fine ? 1 : 3;
       for (let i = 0; i < points.length; i += step) {
         const point = points[i];
         const px = x + point.x * scale;
         const py = y + point.y * scale;
-        sum += spread ? Math.max(sample(px, py), sample(px - spread, py), sample(px + spread, py),
-          sample(px, py - spread), sample(px, py + spread)) : sample(px, py);
+        if (spread) {
+          const ix = Math.round(px);
+          const iy = Math.round(py);
+          if (ix >= 0 && ix < width && iy >= 0 && iy < height) sum += spreadBlue[iy * width + ix];
+        } else sum += sample(px, py);
       }
       score += (sum / (fine ? points.length : 3)) ** 2;
     }
     if (score > best.score) best = { score, x, y, scale };
   }
 
-  for (let ratio = 0.55; ratio <= 1.09; ratio += 0.025) {
-    for (let x = 0.38; x <= 0.62; x += 0.009) {
-      for (let y = 0.38; y <= 0.64; y += 0.009) search(width * x, height * y, maxScale * ratio, 2);
+  for (let ratio = 0.55; ratio <= 2.1; ratio += 0.025) {
+    const offset = ratio > 1.09 ? 0.18 : 0.12;
+    for (let x = 0.5 - offset; x <= 0.5 + offset; x += 0.009) {
+      for (let y = 0.5 - offset; y <= 0.52 + offset; y += 0.009) search(width * x, height * y, fitScale * ratio, 2);
     }
   }
 
@@ -70,17 +84,17 @@ export function matchAtlasScreenshot(tree: Tree, { data, width, height }: ImageD
   best = { ...rough, score: 0 };
   for (let ds = -6; ds <= 6; ds++) {
     for (let dx = -6; dx <= 6; dx++) {
-      for (let dy = -6; dy <= 6; dy++) search(rough.x + dx, rough.y + dy, rough.scale + maxScale * ds * 0.003, 0);
+      for (let dy = -6; dy <= 6; dy++) search(rough.x + dx, rough.y + dy, rough.scale + fitScale * ds * 0.003, 0);
     }
   }
 
-  if (best.score < 2) throw new Error('Could not align the allocated paths. Use a centered screenshot of the full Atlas with visible allocations, and check the selected tree version.');
+  if (best.score < 2) throw new Error('Could not align the allocated paths. Keep the Atlas center and more blue paths in view, and check the selected tree version.');
 
   const aligned = best;
   best = { ...aligned, score: 0 };
   for (let ds = -4; ds <= 4; ds++) {
     for (let dx = -4; dx <= 4; dx++) {
-      for (let dy = -4; dy <= 4; dy++) search(aligned.x + dx * 0.25, aligned.y + dy * 0.25, aligned.scale + maxScale * ds * 0.0008, 0, true);
+      for (let dy = -4; dy <= 4; dy++) search(aligned.x + dx * 0.25, aligned.y + dy * 0.25, aligned.scale + fitScale * ds * 0.0008, 0, true);
     }
   }
 
@@ -91,6 +105,9 @@ export function matchAtlasScreenshot(tree: Tree, { data, width, height }: ImageD
     if (score < 0.22) continue;
     for (const node of [edge.a, edge.b]) {
       if (!selectable(tree, node.id)) continue;
+      const x = best.x + (node.x - center.x) * best.scale;
+      const y = best.y + (node.y - center.y) * best.scale;
+      if (x < 0 || y < 0 || x >= width || y >= height) continue;
       possible.add(node.id);
       if (score >= 0.32) strong.add(node.id);
     }

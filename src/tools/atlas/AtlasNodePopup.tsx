@@ -8,6 +8,7 @@ type Props = {
   node: AtlasNode;
   point: Point;
   kind: 'hover' | 'pinned' | 'chooser';
+  pinReady?: boolean;
   icon?: ReactNode;
   titleColor?: string;
   footer?: PopupFooter;
@@ -27,7 +28,7 @@ function positionPanel(panel: HTMLDivElement, point: Point, anchored: boolean) {
   panel.style.top = `${Math.max(8, Math.min(y, height - offsetHeight - 8))}px`;
 }
 
-export default function AtlasNodePopup({ node, point, kind, icon, titleColor, footer, selected, close, dismiss, choose }: Props) {
+export default function AtlasNodePopup({ node, point, kind, pinReady, icon, titleColor, footer, selected, close, dismiss, choose }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const position = useRef<Point | undefined>(undefined);
   const drag = useRef<{ pointerId: number; offset: Point } | undefined>(undefined);
@@ -88,7 +89,7 @@ export default function AtlasNodePopup({ node, point, kind, icon, titleColor, fo
     if (drag.current?.pointerId === event.pointerId) drag.current = undefined;
   }
 
-  return <div ref={panel} className={`atlas-node-popup${wide ? ' atlas-node-popup-wide' : ''}`} data-popup={kind}
+  return <div ref={panel} className={`atlas-node-popup${wide ? ' atlas-node-popup-wide' : ''}`} data-popup={kind} data-pin-ready={pinReady || undefined}
     role={interactive ? 'dialog' : 'tooltip'} aria-labelledby={titleId}
     onKeyDown={event => {
       if (close && event.key === 'Escape') {
