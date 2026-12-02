@@ -4,6 +4,8 @@ import LibrarySidebar from '../components/LibrarySidebar.astro';
 import { guides } from '../lib/guide';
 import ContentLibrary from '../components/ContentLibrary';
 import atlasBanner from '../assets/atlas/planner-banner.webp';
+import warrantPanel from '../tools/mercenary-warrant/example-panel.png';
+import warrantTooltip from '../tools/mercenary-warrant/example-warrant.png';
 import { contentPath, normalizeTags, searchableText } from '../lib/search';
 const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
 const entries = guides.map((guide) => ({ ...guide, content: undefined, kind: guide.kind ?? 'build', tags: normalizeTags(guide.tags ?? []), text: searchableText(guide.content), path: contentPath(guide) }));
@@ -12,12 +14,23 @@ const entries = guides.map((guide) => ({ ...guide, content: undefined, kind: gui
   <div class="shell library-shell">
     <LibrarySidebar />
     <main class="home-main" id="guides" aria-label="Path of Exile guides">
-      <section class="atlas-promo" aria-labelledby="atlas-promo-title">
-        <img class="atlas-promo-art" src={atlasBanner.src} width={atlasBanner.width} height={atlasBanner.height} alt="" />
-        <div class="atlas-promo-copy">
+      <section class="tool-promo" aria-labelledby="atlas-promo-title">
+        <img class="tool-promo-art" src={atlasBanner.src} width={atlasBanner.width} height={atlasBanner.height} alt="" />
+        <div class="tool-promo-copy">
           <h2 id="atlas-promo-title">Atlas Planner</h2>
           <p>Plan, optimize, and share your Atlas tree.</p>
           <a href={`${base}atlas/`}>Open planner <span aria-hidden="true">→</span></a>
+        </div>
+      </section>
+      <section class="tool-promo warrant-promo" aria-labelledby="warrant-promo-title">
+        <div class="warrant-promo-art" style={`--warrant-panel: url("${warrantPanel.src}")`} aria-hidden="true">
+          <img class="warrant-promo-tooltip" src={warrantTooltip.src} width={warrantTooltip.width} height={warrantTooltip.height} alt="" />
+          <div class="warrant-promo-skills"></div>
+        </div>
+        <div class="tool-promo-copy">
+          <h2 id="warrant-promo-title">Mercenary Warrant Search</h2>
+          <p>Scan a mercenary panel, check its warrant score, and open a PoE Trade search.</p>
+          <a href={`${base}tools/mercenary-warrant/`}>Open warrant search <span aria-hidden="true">→</span></a>
         </div>
       </section>
       <ContentLibrary entries={entries} base={base} client:load />
@@ -27,23 +40,62 @@ const entries = guides.map((guide) => ({ ...guide, content: undefined, kind: gui
 
 <style>
   .home-main { padding-top: 30px; }
-  .atlas-promo { position: relative; isolation: isolate; overflow: hidden; min-height: 260px; border: 1px solid var(--line); border-radius: 5px; background: #07090c; }
-  .atlas-promo-art { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: center; }
-  .atlas-promo-copy { position: relative; width: 48%; padding: 34px 30px; }
-  .atlas-promo h2 { margin: 0 0 10px; color: var(--accent); font-size: clamp(28px, 3vw, 40px); font-weight: 750; line-height: 1.1; letter-spacing: -.02em; }
-  .atlas-promo p { max-width: 330px; margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: var(--text); }
-  .atlas-promo a { display: inline-flex; align-items: center; gap: 16px; padding: 10px 17px; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent); color: #181307; font-size: 15px; font-weight: 750; }
-  .atlas-promo a:hover { background: var(--accent-light); border-color: var(--accent-light); }
-  .atlas-promo a:focus-visible { outline: 2px solid var(--bright); outline-offset: 4px; }
+  .tool-promo { position: relative; isolation: isolate; overflow: hidden; min-height: 260px; border: 1px solid var(--line); border-radius: 5px; background: #07090c; }
+  .tool-promo + .tool-promo { margin-top: 16px; }
+  .tool-promo-art { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+  .tool-promo-copy { position: relative; width: 48%; padding: 34px 30px; }
+  .tool-promo h2 { margin: 0 0 10px; color: var(--accent); font-size: clamp(28px, 3vw, 40px); font-weight: 750; line-height: 1.1; letter-spacing: -.02em; }
+  .tool-promo p { max-width: 330px; margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: var(--text); }
+  .tool-promo a { display: inline-flex; align-items: center; gap: 16px; padding: 10px 17px; border: 1px solid var(--accent); border-radius: 4px; background: var(--accent); color: #181307; font-size: 15px; font-weight: 750; }
+  .tool-promo a:hover { background: var(--accent-light); border-color: var(--accent-light); }
+  .tool-promo a:focus-visible { outline: 2px solid var(--bright); outline-offset: 4px; }
+  .warrant-promo-art {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(ellipse at 76% 48%, #2b2619, transparent 63%);
+  }
+  .warrant-promo-art::before {
+    content: '';
+    position: absolute;
+    inset: 0 15% 0 10%;
+    background: var(--warrant-panel) center 40% / cover no-repeat;
+    mask-image: linear-gradient(90deg, transparent 5%, #000 44%, #000 77%, transparent);
+    opacity: .42;
+  }
+  .warrant-promo-tooltip, .warrant-promo-skills {
+    position: absolute;
+    border: 1px solid #776746;
+    border-radius: 4px;
+    box-shadow: 0 8px 24px #000b;
+  }
+  .warrant-promo-tooltip {
+    top: 18px;
+    left: 49%;
+    width: clamp(170px, 26%, 330px);
+    height: auto;
+    transform: rotate(-5deg);
+  }
+  .warrant-promo-skills {
+    top: 56px;
+    right: 3%;
+    left: 67%;
+    height: 164px;
+    background: var(--warrant-panel) 66% 94% / 112% auto no-repeat #16130f;
+    transform: rotate(4deg);
+  }
   @media (max-width: 760px) {
     .home-main { padding-top: 20px; }
-    .atlas-promo { min-height: 280px; }
-    .atlas-promo-art { object-position: 65% center; opacity: .62; }
-    .atlas-promo::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #07090cf5, #07090c70); }
-    .atlas-promo-copy { width: 75%; padding: 28px 22px; }
+    .tool-promo { min-height: 280px; }
+    .tool-promo-art { object-position: 65% center; opacity: .62; }
+    .tool-promo::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, #07090cf5, #07090c70); }
+    .tool-promo-copy { width: 75%; padding: 28px 22px; }
+    .warrant-promo-art { inset-inline-start: 13%; opacity: .48; }
+    .warrant-promo-tooltip { left: 32%; }
+    .warrant-promo-skills { left: 57%; right: -5%; }
   }
   @media (max-width: 440px) {
-    .atlas-promo-copy { width: 100%; }
-    .atlas-promo p { max-width: 230px; }
+    .tool-promo-copy { width: 100%; }
+    .tool-promo p { max-width: 230px; }
   }
 </style>

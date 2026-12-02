@@ -7,4 +7,8 @@ export const tools = [{
   title: 'Ultimatum Regex Generator',
   path: 'tools/ultimatum-regex/',
   description: 'Choose modifier tiers, build search regexes, save presets, and generate PoE Trade links.',
+}, {
+  title: 'Mercenary Warrant Search',
+  path: 'tools/mercenary-warrant/',
+  description: 'Turn a copied warrant or screenshot into a Path of Exile trade search.',
 }];

@@ -1,0 +1,103 @@
+{
+  "source": "https://github.com/Lisood/PoEMercPricer/blob/v0.2.2/src/trade.rs",
+  "marketSource": "scorer/src/scoring/market.rs",
+  "builds": {
+    "Manyshot": [
+      "Vaal Ice Shot",
+      "Ice Shot"
+    ],
+    "Combatant": [
+      "Frost Blades",
+      "Wild Strike",
+      "Static Strike"
+    ],
+    "Kineticist": [
+      "Kinetic Blast of Clustering",
+      "Greater Kinetic Blast"
+    ],
+    "Chaplain of the Well": [
+      "Abyssal Spray"
+    ],
+    "Thunderquiver": [
+      "Lightning Arrow"
+    ],
+    "Sniper": [
+      "Tornado Shot"
+    ],
+    "Cruel Mistress": [
+      "Soulrend of Reaping"
+    ],
+    "Swiftblade": [
+      "Rallying Cry"
+    ],
+    "Bladebitter": [
+      "Pestilent Strike"
+    ],
+    "Toxicologist": [
+      "Scourge Arrow of Menace"
+    ],
+    "Flamequiver": [
+      "Artillery Ballista"
+    ],
+    "Striker": [
+      "Leap Slam",
+      "Leap Slam of Groundbreaking"
+    ],
+    "Blade Ambusher": [
+      "Bear Trap"
+    ],
+    "Stormhand": [
+      "Arc"
+    ],
+    "Bladecaster": [
+      "Seismic Crush"
+    ],
+    "Smoulderstrike": [
+      "Infernal Cry"
+    ],
+    "Fallen Reverend": [
+      "Reinforce: Fallen Bishop",
+      "Reinforce: Fallen Emperor",
+      "Reinforce: Fallen Osseotitan"
+    ],
+    "Bastion": [
+      "Prismplate"
+    ],
+    "Shock Ambusher": [
+      "Vaal Lightning Trap"
+    ],
+    "Sanguimancer": [
+      "Vaal Reap"
+    ],
+    "Storming Zealot": [
+      "Shockwave Totem of Shocking"
+    ],
+    "Earthshaker": [
+      "Ground Slam"
+    ],
+    "Shattersword": [
+      "Rallying Cry"
+    ],
+    "Reanimator": [
+      "Summon Raging Spirit"
+    ],
+    "Flamehand": [
+      "Rolling Magma"
+    ],
+    "Eruptor": [
+      "Flame Link"
+    ],
+    "Winter Deacon": [
+      "Earthquake of Winter"
+    ],
+    "Frost Ambusher": [
+      "Ice Trap"
+    ],
+    "Flaming Charlatan": [
+      "Wave of Conviction of Trarthus"
+    ],
+    "Mysterious Diver": [
+      "Frost Blades"
+    ]
+  }
+}

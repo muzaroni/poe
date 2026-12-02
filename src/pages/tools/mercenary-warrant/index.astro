@@ -1,0 +1,340 @@
+---
+import LibrarySidebar from '../../../components/LibrarySidebar.astro';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import WarrantSearch from '../../../tools/mercenary-warrant/WarrantSearch';
+const base = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/`;
+const fallbackLeagues = ['Covens', 'Hardcore Covens', 'Ruthless Covens', 'HC Ruthless Covens', 'Standard', 'Hardcore', 'Ruthless', 'Hardcore Ruthless'];
+let leagues = fallbackLeagues;
+try {
+  const response = await fetch('https://www.pathofexile.com/api/trade/data/leagues', { signal: AbortSignal.timeout(3500) });
+  if (response.ok) {
+    const { result } = await response.json();
+    if (Array.isArray(result)) {
+      const active = result.flatMap(entry => entry?.realm === 'pc' && typeof entry.id === 'string' && entry.id.trim() ? [entry.id] : []);
+      if (active.length) leagues = [...new Set<string>(active)];
+    }
+  }
+} catch {
+  // Keep the tool available when trade metadata cannot be fetched during the build.
+}
+---
+<BaseLayout title="Mercenary Warrant Search" description="Turn a copied Mercenary Warrant or screenshot into a Path of Exile trade search." breadcrumbs={[{label: 'Tools', href: `${base}tools/`}, {label: 'Mercenary Warrant Search'}]}>
+  <div class="shell library-shell">
+    <LibrarySidebar />
+    <main class="tools-home warrant-page">
+      <WarrantSearch client:load leagues={leagues} />
+      <footer class="warrant-credit">
+        Screenshot recognition, warrant scoring, and suggested trade filters were adapted from{" "}
+        <a href="https://github.com/Lisood/PoEMercPricer">PoEMercPricer</a>.
+        <a href={`${base}licenses/PoEMercPricer-LICENSE.txt`}>MIT license</a>
+      </footer>
+    </main>
+  </div>
+</BaseLayout>
+
+<style is:global>
+  .tools-home.warrant-page { padding-top: 18px; }
+  .warrant-search { padding-bottom: 1.25rem; font-family: var(--header-font); font-size: 15px; }
+  .warrant-credit {
+    padding: .75rem 0 2rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-family: var(--header-font);
+    font-size: 13px;
+  }
+  .warrant-credit a { color: inherit; text-decoration: underline; }
+  .warrant-credit a:last-child { margin-inline-start: .4rem; }
+  .warrant-heading, .warrant-summary, .warrant-trade {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .85rem 1.5rem;
+  }
+  .warrant-heading { gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .warrant-heading h1 { margin: 0; font-size: calc(25px + 2pt); letter-spacing: -.6px; font-weight: 650; }
+  .warrant-heading h1 span { color: #8e9cad; font-weight: 400; }
+  .warrant-search p, .warrant-summary h2 { margin: 0; }
+  .warrant-summary p, .warrant-trade p + p,
+  .warrant-no-supports, .warrant-unmatched { color: #a7afb8; }
+  .warrant-help {
+    margin-top: .9rem;
+    padding: .55rem .75rem;
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--surface);
+    font-family: "Reddit Mono", monospace;
+    font-size: 14px;
+  }
+  .warrant-help summary { width: fit-content; color: var(--accent-light); cursor: pointer; font-weight: 650; }
+  .warrant-help-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 10rem);
+    align-items: start;
+    gap: .85rem 1.25rem;
+    padding-top: .6rem;
+  }
+  .warrant-help-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: .85rem 1.5rem;
+  }
+  .warrant-help-example { margin: 0; max-width: 10rem; font-size: 13px; }
+  .warrant-help-example a { display: block; color: var(--accent-light); }
+  .warrant-help-example img {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-bottom: .3rem;
+    border: 2px solid var(--accent);
+  }
+  .warrant-help-example figcaption { margin-top: .15rem; color: #a7afb8; }
+  .warrant-help h2 { font-family: inherit; font-size: 15px; margin: 0 0 .25rem; }
+  .warrant-help ol { margin: 0; padding-inline-start: 1.2rem; list-style: decimal; }
+  .warrant-help li + li, .warrant-help p { margin-top: .25rem; }
+  .warrant-help li, .warrant-help p { color: #a7afb8; }
+  .warrant-help kbd { color: var(--bright); white-space: nowrap; }
+  .warrant-import {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .55rem;
+    margin-top: 1.2rem;
+  }
+  .warrant-button, .warrant-search :is(input:not([type]), select, textarea) {
+    border: 1px solid #30363d;
+    border-radius: .4rem;
+    color: inherit;
+    font: inherit;
+    background: #0c1014;
+    padding: .48rem .72rem;
+  }
+  .warrant-button {
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    cursor: pointer;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .warrant-primary { background: #272110; border-color: #79652f; color: var(--accent-light); }
+  .warrant-primary:is(:hover, :focus-visible):not(:disabled) { background: #332a13; border-color: var(--accent); }
+  .warrant-primary:focus-visible { outline-color: var(--accent); }
+  .warrant-capture-button { background: #203e32; border-color: #518b70; color: #d4ffe7; }
+  .warrant-capture-button:is(:hover, :focus-visible):not(:disabled) { background: #294b3e; border-color: #79ac92; }
+  .warrant-capture-button:focus-visible { outline-color: #8abb9c; }
+  .warrant-button:disabled { opacity: .55; cursor: default; }
+  .warrant-toolbar { gap: .4rem; }
+  .warrant-toolbar .warrant-button { padding: .34rem .6rem; }
+  .warrant-actions { position: relative; }
+  .warrant-actions summary { list-style: none; }
+  .warrant-actions summary::-webkit-details-marker { display: none; }
+  .warrant-action-list {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% + .35rem);
+    inset-inline-start: 0;
+    width: max-content;
+    max-width: min(14rem, 60vw);
+    padding: .25rem;
+    border: 1px solid var(--line);
+    border-radius: .4rem;
+    background: var(--surface);
+    box-shadow: 0 6px 16px #0007;
+  }
+  .warrant-action-list button {
+    display: block;
+    width: 100%;
+    border-radius: .25rem;
+    padding: .36rem .55rem;
+    text-align: left;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .warrant-action-list button:hover:not(:disabled), .warrant-action-list button:focus-visible { background: var(--surface-raised); }
+  .warrant-action-list button:disabled { opacity: .55; cursor: default; }
+  .warrant-connection-actions { border-top: 1px solid var(--line); margin-top: .2rem; padding-top: .2rem; }
+  .warrant-action-list .warrant-disconnect { color: #e79d96; }
+  .warrant-edit { color: var(--accent-light); padding: .45rem .25rem; cursor: pointer; }
+  .warrant-build, .warrant-editor { display: grid; gap: .28rem; font-size: 14px; }
+  .warrant-search .warrant-editor textarea { font-family: "Reddit Mono", monospace; font-size: 13px; }
+  .warrant-league { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  .warrant-league select { min-width: 140px; padding: 5px 8px; color-scheme: dark; }
+  .warrant-build { max-width: 100%; }
+  .warrant-build select { max-width: 100%; color-scheme: dark; }
+  .warrant-editor { margin-top: .8rem; }
+  .warrant-editor textarea { resize: vertical; }
+  .warrant-capture { margin-top: .8rem; padding: .8rem; border: 1px solid var(--line); border-radius: .5rem; }
+  .warrant-capture-frame {
+    position: relative;
+    margin-top: .6rem;
+    cursor: crosshair;
+    touch-action: none;
+    user-select: none;
+    overflow: hidden;
+  }
+  .warrant-capture-frame img { display: block; width: 100%; height: auto; }
+  .warrant-capture-selection {
+    position: absolute;
+    border: 2px solid var(--accent-light);
+    box-shadow: 0 0 0 100vmax #0008;
+    pointer-events: none;
+  }
+  .warrant-capture .warrant-import { margin-top: .65rem; }
+  .warrant-search .warrant-message { margin-top: .65rem; color: #a7afb8; }
+  .warrant-search .warrant-review-message { color: #e79d96; font-weight: 600; }
+  .warrant-message:empty { display: none; }
+  .warrant-summary {
+    margin-top: 1.4rem;
+    padding: .8rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .warrant-summary h2 { font-size: 21px; color: var(--bright); }
+  .warrant-trade {
+    padding: .75rem .9rem;
+    margin: 0 0 .85rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--surface);
+  }
+  .warrant-score {
+    margin: 0 0 .85rem;
+    padding: .75rem .9rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--surface);
+  }
+  .warrant-score-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+  .warrant-score[data-tone] {
+    --verdict-color: #c6af6b;
+    --verdict-background: #19170f;
+    --verdict-accent: color-mix(in srgb, var(--verdict-color) 72%, var(--verdict-background));
+    border-color: color-mix(in srgb, var(--verdict-color) 28%, #343a43);
+    border-inline-start: 4px solid var(--verdict-accent);
+    background: var(--verdict-background);
+  }
+  .warrant-score[data-tone='skip'] { --verdict-color: #d28e89; --verdict-background: #191216; }
+  .warrant-score[data-tone='take'] { --verdict-color: #8abb9c; --verdict-background: #101b17; }
+  .warrant-score[data-tone='estimate'] { --verdict-color: #b5c8da; --verdict-background: #101820; }
+  .warrant-score h3 { margin: 0 0 .2rem; font-size: 20px; color: var(--verdict-color); }
+  .warrant-score h3 span { display: inline-grid; place-items: center; width: 1.4em; height: 1.4em; border-radius: 50%; background: var(--verdict-accent); color: #161b21; }
+  .warrant-score-number, .warrant-score li > span { font-family: "Reddit Mono", monospace; white-space: nowrap; }
+  .warrant-score-number strong { font-size: 27px; color: var(--verdict-color); }
+  .warrant-score-track { height: .35rem; margin-top: .65rem; border-radius: 1rem; background: #0b0e12; overflow: hidden; }
+  .warrant-score-track > div { height: 100%; border-radius: inherit; background: var(--verdict-accent); }
+  .warrant-score-heading p, .warrant-score-note, .warrant-score li p { color: #a7afb8; font-size: 13px; }
+  .warrant-score .warrant-score-note { margin-top: .45rem; }
+  .warrant-score details { margin-top: .6rem; }
+  .warrant-score summary { width: fit-content; color: var(--accent-light); cursor: pointer; }
+  .warrant-score ul { list-style: none; padding: 0; margin: .6rem 0 0; }
+  .warrant-score li { display: flex; justify-content: space-between; gap: .8rem; padding: .4rem 0; border-top: 1px solid var(--line); }
+  .warrant-trade p + p { font-size: 13px; }
+  .warrant-suggest-more { display: inline-flex; align-items: center; gap: .4rem; margin: .45rem .6rem 0 0; font-size: 13px; }
+  .warrant-suggest-more input { accent-color: var(--accent); }
+  .warrant-skills {
+    display: grid;
+    border: 1px solid var(--line);
+    border-radius: .55rem;
+    background: var(--surface);
+  }
+  .warrant-skill {
+    display: grid;
+    grid-template-columns: minmax(12rem, 2fr) minmax(0, 3fr);
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+    padding: .35rem .55rem;
+    border: 0;
+    border-inline-start: 2px solid transparent;
+  }
+  .warrant-skill + .warrant-skill { border-top: 1px solid var(--line); }
+  .warrant-skill:nth-child(even) { background: #0e1217; }
+  .warrant-skill[data-selected='true'] { border-inline-start-color: #518b70; background: #101b17; }
+  .warrant-skill-title, .warrant-supports { display: flex; align-items: center; gap: .45rem; }
+  .warrant-skill-title { text-align: left; color: var(--bright); font-family: "Reddit Mono", monospace; font-weight: 600; cursor: pointer; padding: .12rem .65rem .12rem 0; }
+  .warrant-check { color: #a6d7bb; }
+  .warrant-supports { flex-wrap: wrap; }
+  .warrant-gem {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    background: var(--surface-raised);
+    border: 1px solid #30363d;
+    border-radius: .3rem;
+    color: #e1d9c9;
+  }
+  .warrant-gem img { width: 36px; height: 36px; object-fit: contain; }
+  .warrant-add-support > span { color: var(--accent-light); font-size: 1.25rem; }
+  .warrant-add-support[data-review='true'] { border-color: #a56863; }
+  .warrant-add-support[data-review='true'] > span { color: #e79d96; }
+  .warrant-add-support:hover, .warrant-add-support:focus-within { border-color: var(--accent-light); }
+  .warrant-add-support select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .warrant-add-support:has(select:disabled) { opacity: .55; }
+  .warrant-add-support select:disabled { cursor: default; }
+  .warrant-support { cursor: pointer; }
+  .warrant-support:hover, .warrant-support:focus-visible { border-color: var(--accent-light); }
+  .warrant-support[aria-pressed='true'] { border-color: #518b70; background: #203e32; }
+  .warrant-support[aria-pressed='true'] :is(small, .warrant-gem-check) { color: #d4ffe7; }
+  .warrant-gem-check {
+    position: absolute;
+    top: 1px;
+    left: 2px;
+    padding: 0 2px;
+    border-radius: 2px;
+    background: var(--surface-raised);
+    color: var(--accent-light);
+    font-size: .65rem;
+  }
+  .warrant-skill button:disabled { opacity: .55; cursor: default; }
+  .warrant-support small {
+    position: absolute;
+    right: 2px;
+    bottom: 1px;
+    padding: 0 2px;
+    border-radius: 2px;
+    background: var(--surface-raised);
+    color: var(--accent-light);
+    font-size: .65rem;
+  }
+  .warrant-tooltip {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 5px);
+    left: 0;
+    z-index: 2;
+    width: max-content;
+    max-width: min(13rem, 40vw);
+    padding: .35rem .5rem;
+    border: 1px solid #30363d;
+    border-radius: .3rem;
+    background: var(--surface-soft);
+    color: #f4ecda;
+    text-align: left;
+    font-size: 13px;
+    pointer-events: none;
+  }
+  .warrant-support:is(:hover, :focus-visible) .warrant-tooltip { display: block; }
+  .warrant-icon-fallback { font-size: .75rem; text-transform: uppercase; }
+  .warrant-unmatched { font-size: 13px; }
+  @media (max-width: 560px) {
+    .warrant-heading h1 { font-size: calc(20px + 2pt); }
+    .warrant-help-body { grid-template-columns: 1fr; }
+    .warrant-toolbar { position: relative; }
+    .warrant-actions { position: static; }
+    .warrant-skill { grid-template-columns: 1fr; gap: .3rem; }
+    .warrant-supports { padding-left: 0; }
+  }
+  .warrant-unmatched { margin-top: .8rem; }
+  .warrant-unmatched summary { cursor: pointer; }
+  .warrant-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
